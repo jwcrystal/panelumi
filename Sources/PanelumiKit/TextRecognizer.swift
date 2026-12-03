@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import Foundation
 import Vision
 
@@ -41,16 +42,50 @@ public enum TextRecognizer {
     /// request in a process pays for loading them (and, the first time after
     /// an OS update, for compiling them, which can take tens of seconds), so
     /// the app calls this at launch and again when a selection starts.
+    ///
+    /// The sample carries text in the preferred scripts. A blank image only
+    /// loads the detector; the language models stay for the first real
+    /// capture, which is the wait the user would feel.
     public static func warmUp() {
-        guard let context = CGContext(
-            data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
-            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
-        ) else { return }
-        context.setFillColor(gray: 1, alpha: 1)
-        context.fill(CGRect(x: 0, y: 0, width: 64, height: 32))
-        guard let image = context.makeImage() else { return }
+        guard let image = warmUpImage() else { return }
         _ = try? VNImageRequestHandler(cgImage: image, options: [:]).perform([makeTextRequest()])
     }
+
+    /// One line per script `preferredLanguages` covers, so both the detector
+    /// and the recognisers load. Drawn with CoreText: safe off the main thread.
+    private static func warmUpImage() -> CGImage? {
+        let width = 760, height = 240
+        guard let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ) else { return nil }
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(gray: 0, alpha: 1)
+
+        let font = CTFontCreateWithName("Helvetica" as CFString, 26, nil)
+        let attributes: [NSAttributedString.Key: Any] = [
+            kCTFontAttributeName as NSAttributedString.Key: font,
+        ]
+        var baseline = CGFloat(height) - 40
+        for line in warmUpLines {
+            let text = CTLineCreateWithAttributedString(
+                NSAttributedString(string: line, attributes: attributes)
+            )
+            context.textPosition = CGPoint(x: 16, y: baseline)
+            CTLineDraw(text, context)
+            baseline -= 38
+        }
+        return context.makeImage()
+    }
+
+    private static let warmUpLines = [
+        "設定 文字辨識：這是繁體中文的測試。",
+        "文字识别：这是简体中文的测试。",
+        "Panelumi recognizes English text locally.",
+        "こんにちは、これは日本語のテストです。",
+        "안녕하세요, 한국어 테스트입니다.",
+    ]
 
     /// Runs synchronously; call it off the main thread.
     public static func recognize(_ image: CGImage) throws -> Result {
