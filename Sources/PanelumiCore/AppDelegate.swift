@@ -65,11 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // checklist, which explains the relaunch rule and offers it.
         screenshot.onPermissionFailure = { [weak self] in self?.showSetup() }
 
-        // Load the text-recognition models in the background, so the first
-        // recognition after login does not wait for them.
+        // Load the text-recognition models in the background as soon as the
+        // app is up, so the first recognition does not wait for them.
         if model.config.isEnabled(ScreenshotCoordinator.recognizeTextID) {
             Task.detached(priority: .utility) {
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
                 TextRecognizer.warmUp()
             }
         }
