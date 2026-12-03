@@ -101,6 +101,13 @@ final class TextRecognitionWindowController: NSObject, NSWindowDelegate {
         let topLeft = NSPoint(x: panel.frame.minX, y: panel.frame.maxY)
         UserDefaults.standard.set(NSStringFromPoint(topLeft), forKey: Self.originKey)
         model = nil
+        // `close()` is still unwinding on this window, so let go of it on the
+        // next turn instead of inside the notification. The panel is rebuilt on
+        // the next capture. Skip it when the panel was shown again meanwhile.
+        DispatchQueue.main.async { [weak self, weak panel] in
+            guard let self, let panel, self.panel === panel, !panel.isVisible else { return }
+            self.panel = nil
+        }
     }
 }
 
