@@ -153,26 +153,12 @@ final class SelectionController {
             view.primeHover(at: local)
             view.primeSample(at: local)
             if let frozenScreen, initialSelection == nil {
-                view.layer?.contentsGravity = .resize
-                // The view drawn once, so the first composite already carries
-                // the dim, the pointer's window and the hints. The backdrop is
-                // the fallback for a view that cannot be drawn off screen; it
-                // leaves the hints to the first draw.
-                if let rendered = view.renderedImage() {
-                    view.layer?.contents = rendered
-                    // The layer already carries the view's finished look. A
-                    // draw of its own would land a frame later, and anything
-                    // that differed in it would show as the screen changing
-                    // after the freeze.
-                    view.needsDisplay = false
-                } else {
-                    view.layer?.contents = Self.backdrop(
-                        of: frozenScreen,
-                        scale: CGFloat(frozenScreen.width) / max(1, screen.frame.width),
-                        hovering: view.hovered?.rect,
-                        appearance: view.selectionAppearance
-                    )
-                }
+                Self.installInitialBackdrop(
+                    on: view,
+                    frozenScreen: frozenScreen,
+                    scale: CGFloat(frozenScreen.width) / max(1, screen.frame.width),
+                    render: { $0.renderedImage() }
+                )
             }
             window.orderFrontRegardless()
             windows.append(window)
@@ -194,6 +180,29 @@ final class SelectionController {
         claimFocus()
         // Activation lands on a later run-loop turn; claim again once it has.
         DispatchQueue.main.async { [weak self] in self?.claimFocus() }
+    }
+
+    static func installInitialBackdrop(
+        on view: SelectionView,
+        frozenScreen: CGImage,
+        scale: CGFloat,
+        render: (SelectionView) -> CGImage?
+    ) {
+        view.layer?.contentsGravity = .resize
+        // The first composite already carries the dim, highlight and hints.
+        // The fallback leaves hints to the first draw if rendering fails.
+        if let rendered = render(view) {
+            view.layer?.contents = rendered
+            // A later draw with a different image could look like a flash.
+            view.needsDisplay = false
+        } else {
+            view.layer?.contents = backdrop(
+                of: frozenScreen,
+                scale: scale,
+                hovering: view.hovered?.rect,
+                appearance: view.selectionAppearance
+            )
+        }
     }
 
     /// The frozen frame as the overlay will look once it has drawn: dimmed,

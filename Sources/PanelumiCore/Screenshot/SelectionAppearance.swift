@@ -23,14 +23,22 @@ public struct SelectionAppearance: Sendable {
     }
 
     private let tint: NSColor
+    private let partTints: [Part: NSColor]
 
     /// Resolves the tint at creation so it stays fixed throughout a capture.
     /// The frame applies its own opacity.
     public init(tint: NSColor = .white) {
+        self.init(tint: tint, partTints: [:])
+    }
+
+    // Distinct tints let bitmap tests detect parts with the same opacity being swapped.
+    init(tint: NSColor, partTints: [Part: NSColor]) {
         self.tint = (tint.usingType(.componentBased) ?? tint).withAlphaComponent(1)
+        self.partTints = partTints.mapValues { ($0.usingType(.componentBased) ?? $0).withAlphaComponent(1) }
     }
 
     func color(for part: Part) -> NSColor {
+        let tint = partTints[part] ?? tint
         switch part {
         case .takeoverOutline, .editorOutline, .regionOutline, .addedWindowOutline,
              .hoveredWindowOutline, .selectionHint:
@@ -44,9 +52,9 @@ public struct SelectionAppearance: Sendable {
 
     var backdropOutlineColor: CGColor {
         let outline = color(for: .hoveredWindowOutline)
-        // Keep Generic Gray so the default white converts and blends in the
-        // captured image's color space just as the white fallback frame does.
-        if tint == .white {
+        // Keep Generic Gray to preserve how the default white converts into
+        // the captured image's color space and blends with its pixels.
+        if (partTints[.hoveredWindowOutline] ?? tint) == .white {
             return CGColor(gray: 1, alpha: outline.alphaComponent)
         }
         return outline.cgColor

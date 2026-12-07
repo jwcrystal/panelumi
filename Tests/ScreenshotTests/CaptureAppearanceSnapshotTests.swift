@@ -35,19 +35,199 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
         begin()
         let firstView = try XCTUnwrap(controller.keyTarget())
         XCTAssertEqual(calls, 1)
-        XCTAssertEqual(firstView.selectionAppearance.color(for: .regionOutline), first.withAlphaComponent(0.9))
-        XCTAssertEqual(firstView.selectionAppearance.backdropOutlineColor, first.withAlphaComponent(0.9).cgColor)
 
-        firstView.presetSelection(CGRect(x: 20, y: 20, width: 120, height: 80))
+        let region = CGRect(x: 20, y: 20, width: 120, height: 80)
+        let outline = CGRect(x: 40, y: 99.75, width: 1, height: 0.25)
+        firstView.presetSelection(region)
         XCTAssertNotNil(firstView.toolbarHost)
-        XCTAssertEqual(firstView.selectionAppearance.color(for: .editorOutline), first.withAlphaComponent(0.9))
+        try assertPixels(in: firstView, area: outline, color: first, opacity: 0.9, "first editor outline")
         XCTAssertEqual(calls, 1)
 
         controller.abort()
         begin()
         let secondView = try XCTUnwrap(controller.keyTarget())
         XCTAssertEqual(calls, 2)
-        XCTAssertEqual(secondView.selectionAppearance.color(for: .regionOutline), second.withAlphaComponent(0.9))
-        XCTAssertEqual(firstView.selectionAppearance.color(for: .editorOutline), first.withAlphaComponent(0.9))
+        secondView.presetSelection(region)
+        try assertPixels(in: secondView, area: outline, color: second, opacity: 0.9, "next capture's editor outline")
+        try assertPixels(in: firstView, area: outline, color: first, opacity: 0.9, "retained editor outline")
+    }
+
+    private let partTints: [SelectionAppearance.Part: NSColor] = [
+        .regionOutline: .cyan,
+        .editorOutline: .magenta,
+        .takeoverOutline: .yellow,
+        .addedWindowOutline: .green,
+        .hoveredWindowOutline: .orange,
+        .regionHandle: .red,
+        .annotationHandle: .blue,
+        .sizeLabel: NSColor(srgbRed: 0.35, green: 1, blue: 0.7, alpha: 1),
+        .selectionHint: NSColor(srgbRed: 0.8, green: 0.5, blue: 1, alpha: 1),
+    ]
+
+    @MainActor
+    func testSelectingAndEditingDrawTheirOwnOutlinesHandlesAndText() throws {
+        let view = try makeView()
+        let region = CGRect(x: 100, y: 100, width: 220, height: 110)
+        let corner = CGPoint(x: region.maxX, y: region.maxY)
+        view.mouseDown(with: try mouse(.leftMouseDown, at: region.origin))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: corner))
+        XCTAssertEqual(view.selection, region)
+        XCTAssertFalse(view.isEditing)
+
+        let outline = CGRect(x: 130, y: 209.75, width: 1, height: 0.25)
+        let handle = CGRect(x: 319, y: 210.5, width: 2, height: 1)
+        try assertPixels(in: view, area: outline, for: .regionOutline, opacity: 0.9)
+        try assertPixels(in: view, area: handle, for: .regionHandle)
+        try assertPixels(in: view, area: CGRect(x: 107, y: 221, width: 130, height: 18), for: .sizeLabel)
+        try assertPixels(in: view, area: CGRect(x: 100, y: 42, width: 480, height: 18),
+                         for: .selectionHint, opacity: 0.9)
+
+        view.mouseUp(with: try mouse(.leftMouseUp, at: corner))
+        XCTAssertTrue(view.isEditing)
+        view.session.tool = .select
+        view.session.annotations = [
+            Annotation(
+                shape: .rectangle(from: CGPoint(x: 0.25, y: 0.25), to: CGPoint(x: 0.75, y: 0.75)),
+                style: AnnotationStyle()
+            ),
+        ]
+        view.session.selectionIndex = 0
+        let annotation = try XCTUnwrap(view.annotationFrameForDebug(0))
+        try assertPixels(in: view, area: outline, for: .editorOutline, opacity: 0.9)
+        try assertPixels(in: view, area: handle, for: .regionHandle)
+        try assertPixels(in: view, area: CGRect(x: annotation.minX - 2, y: annotation.maxY + 1, width: 4, height: 1),
+                         for: .annotationHandle)
+
+        view.isTakeoverOwner = true
+        view.session.takeoverActive = true
+        try assertPixels(in: view, area: outline, for: .takeoverOutline, opacity: 0.9)
+    }
+
+    @MainActor
+    func testHoverAndAddedWindowHaveDistinctOutlines() throws {
+        let added = CGRect(x: 100, y: 100, width: 120, height: 85)
+        let hovered = CGRect(x: 300, y: 100, width: 120, height: 85)
+        let view = try makeView(windows: [added, hovered])
+        let hoverPoint = CGPoint(x: hovered.midX, y: hovered.midY)
+        let hoverEdge = CGRect(x: 300, y: 120, width: 0.25, height: 30)
+        view.primeHover(at: hoverPoint)
+        XCTAssertEqual(view.hovered?.rect, hovered)
+        try assertPixels(in: view, area: hoverEdge, for: .hoveredWindowOutline, opacity: 0.9)
+
+        view.mouseDown(with: try mouse(.leftMouseDown, at: CGPoint(x: added.midX, y: added.midY), modifiers: .shift))
+        XCTAssertEqual(view.selection, added)
+        view.primeHover(at: hoverPoint)
+        // Sample outside the 1-pt region outline, within the 1.5-pt dashed window outline.
+        try assertPixels(in: view, area: CGRect(x: 99.25, y: 120, width: 0.25, height: 30),
+                         for: .addedWindowOutline, opacity: 0.9)
+        try assertPixels(in: view, area: hoverEdge, for: .hoveredWindowOutline, opacity: 0.9)
+    }
+
+    @MainActor
+    func testInitialBackdropUsesTheViewsHoverTintWhenRenderingFails() throws {
+        let hovered = CGRect(x: 100, y: 100, width: 120, height: 85)
+        let view = try makeView(windows: [hovered])
+        view.primeHover(at: CGPoint(x: hovered.midX, y: hovered.midY))
+        XCTAssertEqual(view.hovered?.rect, hovered)
+
+        let bitmap = try makeBitmap(bounds: view.bounds, scale: 2)
+        bitmap.setFillColor(CGColor(gray: 0, alpha: 1))
+        bitmap.fill(view.bounds)
+        let frozen = try XCTUnwrap(bitmap.makeImage())
+        SelectionController.installInitialBackdrop(on: view, frozenScreen: frozen, scale: 2, render: { _ in nil })
+        let contents = try XCTUnwrap(view.layer?.contents)
+        guard CFGetTypeID(contents as CFTypeRef) == CGImage.typeID else {
+            XCTFail("Expected the fallback bitmap on the layer")
+            return
+        }
+        bitmap.draw(contents as! CGImage, in: view.bounds)
+        try assertPixels(
+            in: bitmap, scale: 2, area: CGRect(x: 100, y: 130, width: 0.5, height: 0.5),
+            color: try XCTUnwrap(partTints[.hoveredWindowOutline]), opacity: 0.9, "fallback hover outline"
+        )
+    }
+
+    @MainActor
+    private func makeView(windows: [CGRect] = []) throws -> SelectionView {
+        _ = NSApplication.shared
+        guard let screen = NSScreen.screens.first else { throw XCTSkip("Needs a screen for the selection view") }
+        let primaryHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
+            ?? screen.frame.height
+        let pressWindows = windows.enumerated().map { index, rect in
+            PressWindow(
+                id: CGWindowID(index + 1), layer: 0,
+                bounds: CGRect(x: screen.frame.minX + rect.minX, y: primaryHeight - screen.frame.minY - rect.maxY,
+                               width: rect.width, height: rect.height)
+            )
+        }
+        let view = SelectionView(
+            screen: screen, session: CaptureSession(), captureBase: { _, _ in nil },
+            pressWindows: pressWindows, appearance: SelectionAppearance(tint: .purple, partTints: partTints)
+        )
+        view.setFrameSize(NSSize(width: 680, height: 280))
+        return view
+    }
+
+    private func mouse(
+        _ type: NSEvent.EventType, at point: CGPoint, modifiers: NSEvent.ModifierFlags = []
+    ) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: modifiers, timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+    }
+
+    private func makeBitmap(bounds: CGRect, scale: Int) throws -> CGContext {
+        let bitmap = try XCTUnwrap(CGContext(
+            data: nil, width: Int(bounds.width) * scale, height: Int(bounds.height) * scale,
+            bitsPerComponent: 8, bytesPerRow: 0, space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        bitmap.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        return bitmap
+    }
+
+    @MainActor
+    private func assertPixels(
+        in view: SelectionView, area: CGRect, for part: SelectionAppearance.Part, opacity: CGFloat = 1,
+        line: UInt = #line
+    ) throws {
+        let color = try XCTUnwrap(partTints[part])
+        try assertPixels(in: view, area: area, color: color, opacity: opacity, "\(part)", line: line)
+    }
+
+    @MainActor
+    private func assertPixels(
+        in view: SelectionView, area: CGRect, color: NSColor, opacity: CGFloat, _ label: String, line: UInt = #line
+    ) throws {
+        let scale = 4
+        let bitmap = try makeBitmap(bounds: view.bounds, scale: scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
+        view.draw(view.bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        try assertPixels(in: bitmap, scale: scale, area: area, color: color, opacity: opacity, label, line: line)
+    }
+
+    private func assertPixels(
+        in bitmap: CGContext, scale: Int, area: CGRect, color: NSColor, opacity: CGFloat,
+        _ label: String, line: UInt = #line
+    ) throws {
+        let rgb = try XCTUnwrap(color.usingColorSpace(.sRGB))
+        let expected = [rgb.redComponent, rgb.greenComponent, rgb.blueComponent].map {
+            Int(($0 * opacity * 255).rounded())
+        }
+        let bytes = try XCTUnwrap(bitmap.data).assumingMemoryBound(to: UInt8.self)
+        var nearest = Int.max
+        let rect = area.applying(CGAffineTransform(scaleX: CGFloat(scale), y: CGFloat(scale))).integral
+        for y in Int(rect.minY)..<Int(rect.maxY) {
+            for x in Int(rect.minX)..<Int(rect.maxX) {
+                let index = (bitmap.height - 1 - y) * bitmap.bytesPerRow + x * 4
+                let difference = expected.indices.map { abs(Int(bytes[index + $0]) - expected[$0]) }.max() ?? 0
+                nearest = min(nearest, difference)
+            }
+        }
+        // Search for fully covered glyph pixels without depending on exact font rasterization.
+        XCTAssertLessThanOrEqual(nearest, 5, "\(label): no pixel matching \(expected) in \(area)", line: line)
     }
 }
