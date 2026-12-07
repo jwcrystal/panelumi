@@ -118,16 +118,23 @@ public enum PanelumiLauncher {
         }
 
         let application = NSApplication.shared
-        let delegate = AppDelegate(
+        let delegate = makeDelegate(options)
+        application.delegate = delegate
+        application.setActivationPolicy(.accessory)
+        application.run()
+    }
+
+    /// Builds the delegate `run` installs. Separate from `run` so a test can
+    /// check that launch options reach the app without starting its event loop.
+    @MainActor
+    static func makeDelegate(_ options: LaunchOptions) -> AppDelegate {
+        AppDelegate(
             captureExtensions: options.captureExtensions,
             menuItemProviders: options.menuItemProviders,
             settingsPageProviders: options.settingsPageProviders,
             selectionAppearance: options.selectionAppearance,
             captureHandoffProvider: options.captureHandoffProvider
         )
-        application.delegate = delegate
-        application.setActivationPolicy(.accessory)
-        application.run()
     }
 }
 

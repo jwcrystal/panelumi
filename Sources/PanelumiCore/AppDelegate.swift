@@ -43,6 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         super.init()
     }
 
+    /// The coordinator built from the launch options, for tests that check the
+    /// injection chain without starting the app.
+    var screenshotForDebug: ScreenshotCoordinator { screenshot }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // One menu-bar icon per user: a second instance would add a duplicate
         // status item with an identical menu. The flock also covers a race

@@ -121,6 +121,10 @@ final class ScreenshotCoordinator {
     /// Read-only state for tests: the capture overlay is open.
     var isSelectionActive: Bool { selections.isActive }
 
+    /// The overlay controller built with the same options, for tests that check
+    /// the injection chain without a capture.
+    var selectionsForDebug: SelectionController { selections }
+
     deinit {
         pendingFreeze?.cancel()
         pinnedWindows.removeAll()
