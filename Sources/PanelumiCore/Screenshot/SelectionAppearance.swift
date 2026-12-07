@@ -1,7 +1,13 @@
 import AppKit
 
 /// The tint of the screenshot selection and editing frame.
-public struct SelectionAppearance {
+///
+/// The dim overlay stays black. Eyedropper hints and readouts, coordinate
+/// text, and swatch borders stay white for legibility and do not use the tint.
+/// Hosts should supply a light tint for contrast against the label and hint
+/// backgrounds. Pro's custom colors should use a black or white hairline to
+/// guarantee contrast.
+public struct SelectionAppearance: Sendable {
     enum Part: CaseIterable {
         case takeoverOutline
         case editorOutline
@@ -18,9 +24,10 @@ public struct SelectionAppearance {
 
     private let tint: NSColor
 
-    /// The frame applies its own opacity to the supplied tint.
+    /// Resolves the tint at creation so it stays fixed throughout a capture.
+    /// The frame applies its own opacity.
     public init(tint: NSColor = .white) {
-        self.tint = tint.withAlphaComponent(1)
+        self.tint = (tint.usingType(.componentBased) ?? tint).withAlphaComponent(1)
     }
 
     func color(for part: Part) -> NSColor {
@@ -37,7 +44,8 @@ public struct SelectionAppearance {
 
     var backdropOutlineColor: CGColor {
         let outline = color(for: .hoveredWindowOutline)
-        // The fallback bitmap originally drew white in Core Graphics' device gray.
+        // Keep Generic Gray so the default white converts and blends in the
+        // captured image's color space just as the white fallback frame does.
         if tint == .white {
             return CGColor(gray: 1, alpha: outline.alphaComponent)
         }

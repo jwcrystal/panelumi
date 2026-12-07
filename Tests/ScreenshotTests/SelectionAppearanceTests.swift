@@ -17,17 +17,35 @@ final class SelectionAppearanceTests: XCTestCase {
         .markerCursorFill: 0.95,
     ]
 
-    func testDefaultUsesOriginalWhiteAtEveryDrawingPoint() {
+    func testDefaultResolvesEveryPartToOriginalWhite() {
         let appearance = SelectionAppearance()
         assertColors(appearance, base: .white)
         XCTAssertEqual(appearance.backdropOutlineColor, CGColor(gray: 1, alpha: 0.9))
     }
 
-    func testSuppliedTintReachesEveryDrawingPointWithItsOriginalOpacity() {
+    func testSuppliedTintResolvesEveryPartWithItsOriginalOpacity() {
         let tint = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 0.5)
         let appearance = SelectionAppearance(tint: tint)
         assertColors(appearance, base: tint)
         XCTAssertEqual(appearance.backdropOutlineColor, tint.withAlphaComponent(0.9).cgColor)
+    }
+
+    func testDynamicTintIsResolvedWhenTheAppearanceIsCreated() throws {
+        let light = try XCTUnwrap(NSAppearance(named: .aqua))
+        let dark = try XCTUnwrap(NSAppearance(named: .darkAqua))
+        let dynamic = NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .yellow : .cyan
+        }
+        var snapshot = SelectionAppearance()
+        light.performAsCurrentDrawingAppearance {
+            snapshot = SelectionAppearance(tint: dynamic)
+        }
+        dark.performAsCurrentDrawingAppearance {
+            XCTAssertEqual(snapshot.color(for: .regionHandle).usingColorSpace(.sRGB),
+                           NSColor.cyan.usingColorSpace(.sRGB))
+            XCTAssertEqual(SelectionAppearance(tint: dynamic).color(for: .regionHandle).usingColorSpace(.sRGB),
+                           NSColor.yellow.usingColorSpace(.sRGB))
+        }
     }
 
     private func assertColors(_ appearance: SelectionAppearance, base: NSColor) {
