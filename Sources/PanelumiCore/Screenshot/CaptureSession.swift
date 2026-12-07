@@ -71,6 +71,7 @@ final class CaptureSession: ObservableObject {
         case copy
         case save
         case pin
+        case handoff
         /// Read the text (or QR code) in the region and copy that instead.
         case recognizeText
     }
@@ -105,6 +106,7 @@ final class CaptureSession: ObservableObject {
     /// controller; the views read it.
     var captureExtensions: [any CaptureExtension] = []
     var captureHandoffProvider: (any CaptureHandoffProvider)?
+    @Published var captureHandoffButton: CaptureHandoffButton?
     /// The toolbar items of `captureExtensions`, snapshotted when the user
     /// starts editing (once per editing view; a selection spanning two displays
     /// reads the items for each). The toolbar body reads this instead of calling
@@ -258,6 +260,7 @@ final class CaptureSession: ObservableObject {
     var onCopy: () -> Void = {}
     var onSave: () -> Void = {}
     var onPin: () -> Void = {}
+    var onHandoff: () -> Void = {}
     var onClose: () -> Void = {}
 
     // MARK: - Selection style
@@ -607,6 +610,9 @@ struct CaptureToolbarView: View {
             primaryIcon("doc.on.doc", hint: t("Copy (↩)"), action: session.onCopy)
             icon("square.and.arrow.down", hint: t("Save (Space)"), action: session.onSave)
             icon("pin", hint: t("Pin (P)"), action: session.onPin)
+            if let button = session.captureHandoffButton {
+                icon(button.systemImage, hint: button.title, action: session.onHandoff)
+            }
             icon("xmark", hint: t("Close (Esc)"), action: session.onClose)
         }
         .padding(.horizontal, 9)

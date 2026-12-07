@@ -55,3 +55,16 @@ public struct CaptureHandoff {
         public let filenameStem: String
     }
 }
+
+extension CaptureHandoff.ExportSettings {
+    static func current(at date: Date = Date()) -> Self {
+        let format = ScreenshotPreferences.imageFormat
+        let filename = ScreenshotPreferences.fileName(at: date, format: format)
+        return Self(
+            format: format.utType,
+            quality: ScreenshotPreferences.quality,
+            folder: ScreenshotPreferences.folder,
+            filenameStem: (filename as NSString).deletingPathExtension
+        )
+    }
+}

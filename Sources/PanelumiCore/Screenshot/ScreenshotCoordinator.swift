@@ -28,6 +28,8 @@ final class ScreenshotCoordinator {
     /// Called when a capture failed only because macOS has not granted Screen
     /// Recording. The app answers by opening the permission checklist.
     var onPermissionFailure: (() -> Void)?
+    /// Replaces modal error presentation in fixed-image pipeline tests.
+    var errorPresentationHook: ((Error) -> Void)?
     private var pinnedWindows: [NSWindow] = []
     private var countdown: CaptureCountdown?
     /// The freeze that runs before the overlay opens. Held so the next press
@@ -584,7 +586,7 @@ final class ScreenshotCoordinator {
 
     // MARK: - Finish
 
-    private func finish(_ payload: CapturePayload, _ output: CaptureSession.Output) async {
+    func finish(_ payload: CapturePayload, _ output: CaptureSession.Output) async {
         defer {
             frozenScreens.removeAll()
             frozenWindowImages.removeAll()
@@ -630,6 +632,17 @@ final class ScreenshotCoordinator {
                 save(image, watermark: payload.watermark)
             case .pin:
                 pin(image, at: payload.rect)
+            case .handoff:
+                guard let captureHandoffProvider else { return }
+                guard let bitmap = ScreenshotSaver.bitmapImage(in: image) else {
+                    throw Self.regionCaptureFailure(permissionGranted: screenRecordingGranted())
+                }
+                captureHandoffProvider.receive(CaptureHandoff(
+                    image: bitmap,
+                    pixelsPerPoint: scale,
+                    watermarkText: payload.watermark?.text,
+                    exportSettings: .current()
+                ))
             case .recognizeText:
                 break
             }
@@ -756,6 +769,10 @@ final class ScreenshotCoordinator {
     }
 
     private func present(_ error: Error, title: String = t("Screenshot")) {
+        if let errorPresentationHook {
+            errorPresentationHook(error)
+            return
+        }
         // A missing grant is answered by the checklist, which explains that
         // macOS applies the Screen Recording grant after a relaunch and offers
         // the relaunch; an alert would only repeat that badly.
