@@ -128,7 +128,9 @@ final class TextEntryTests: XCTestCase {
         _ = NSApplication.shared
         let screen = NSScreen.screens[0]
         let session = CaptureSession()
-        let view = SelectionView(screen: screen, session: session) { _, _ in nil }
+        let view = SelectionView(
+            screen: screen, session: session, captureBase: { _, _ in nil }, appearance: SelectionAppearance()
+        )
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: view.frame.size),
             styleMask: [.borderless],

@@ -31,7 +31,9 @@ final class ToolOptionsTests: XCTestCase {
         _ = NSApplication.shared
         let screen = try XCTUnwrap(NSScreen.screens.first)
         let session = CaptureSession()
-        let view = SelectionView(screen: screen, session: session) { _, _ in nil }
+        let view = SelectionView(
+            screen: screen, session: session, captureBase: { _, _ in nil }, appearance: SelectionAppearance()
+        )
         let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: view.frame.size),
             styleMask: [.borderless],

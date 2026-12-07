@@ -203,7 +203,7 @@ final class SelectionController {
         of image: CGImage,
         scale: CGFloat,
         hovering hovered: CGRect?,
-        appearance: SelectionAppearance = SelectionAppearance()
+        appearance: SelectionAppearance
     ) -> CGImage? {
         let width = image.width, height = image.height
         guard let context = CGContext(
@@ -721,7 +721,7 @@ final class SelectionView: NSView {
         captureBase: @escaping (CGRect, NSScreen) async -> CGImage?,
         frozenScreen: CGImage? = nil,
         pressWindows: [PressWindow] = [],
-        appearance: SelectionAppearance = SelectionAppearance()
+        appearance: SelectionAppearance
     ) {
         self.screen = screen
         self.session = session
