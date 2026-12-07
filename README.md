@@ -147,6 +147,7 @@ Sources/Panelumi/            # thin executable
   main.swift                   # calls PanelumiLauncher.run()
 Tests/PanelumiKitTests/          # switches, config, hotkeys, Trash counting
 Tests/ScreenshotTests/         # annotation history, styles, capture and selection
+Tests/HandoffContractTests/    # handoff API and Sendable, from an outside client module
 ```
 
 ### How each switch works
