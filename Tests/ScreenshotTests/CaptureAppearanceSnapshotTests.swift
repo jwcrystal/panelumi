@@ -153,9 +153,11 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
     func testDiagonalResizeCursorDrawsItsHaloTint() throws {
         let view = try makeView()
         let cursor = view.diagonalCursor(for: .bottomLeft)
-        // Sample beside the black shaft, between the arrowheads.
+        // Sample beside the black shaft, between the arrowheads. The glyph is
+        // drawn into its own sRGB bitmap; sampling at that bitmap's scale keeps
+        // resampling from mixing the halo with the shaft.
         try assertCursorPixels(in: cursor, area: CGRect(x: 6, y: 8, width: 2, height: 2),
-                               for: .diagonalCursorHalo)
+                               scale: nativeScale(of: cursor.image), for: .diagonalCursorHalo)
     }
 
     @MainActor
@@ -230,9 +232,9 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
 
     @MainActor
     private func assertCursorPixels(
-        in cursor: NSCursor, area: CGRect, for part: SelectionAppearance.Part, line: UInt = #line
+        in cursor: NSCursor, area: CGRect, scale: Int = 4, for part: SelectionAppearance.Part,
+        line: UInt = #line
     ) throws {
-        let scale = 4
         let image = cursor.image
         let bounds = CGRect(origin: .zero, size: image.size)
         let bitmap = try makeBitmap(bounds: bounds, scale: scale)
@@ -242,6 +244,12 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
         NSGraphicsContext.restoreGraphicsState()
         try assertPixels(in: bitmap, scale: scale, area: area, color: try XCTUnwrap(partTints[part]),
                          opacity: 0.95, "\(part)", line: line)
+    }
+
+    /// The scale of the image's pixels against its point size.
+    private func nativeScale(of image: NSImage) -> Int {
+        guard image.size.width > 0, let rep = image.representations.first else { return 1 }
+        return max(1, Int((CGFloat(rep.pixelsWide) / image.size.width).rounded()))
     }
 
     private func assertPixels(

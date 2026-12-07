@@ -875,9 +875,28 @@ final class SelectionView: NSView {
     )
 
     private func makeDiagonalCursor(from start: NSPoint, to end: NSPoint) -> NSCursor {
+        let image = diagonalCursorImage(
+            from: start, to: end, tint: selectionAppearance.color(for: .diagonalCursorHalo)
+        )
+        return NSCursor(image: image, hotSpot: NSPoint(x: 8, y: 8))
+    }
+
+    /// Draws the glyph into an sRGB bitmap of its own. `lockFocus` keeps the
+    /// pixels in the display's colour space, so the halo's colour depended on
+    /// the screen the cursor was made on; an sRGB bitmap keeps the tint the
+    /// caller asked for on every display.
+    private func diagonalCursorImage(from start: NSPoint, to end: NSPoint, tint: NSColor) -> NSImage {
         let size = NSSize(width: 16, height: 16)
-        let image = NSImage(size: size)
-        image.lockFocus()
+        let scale = 2
+        let pixels = Int(size.width) * scale
+        guard let bitmap = CGContext(
+            data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return NSImage(size: size) }
+        bitmap.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
         let path = NSBezierPath()
         path.move(to: start)
         path.line(to: end)
@@ -893,14 +912,15 @@ final class SelectionView: NSView {
         }
         path.lineCapStyle = .round
         path.lineJoinStyle = .round
-        selectionAppearance.color(for: .diagonalCursorHalo).setStroke()
+        tint.setStroke()
         path.lineWidth = 4
         path.stroke()
         NSColor.black.setStroke()
         path.lineWidth = 1.8
         path.stroke()
-        image.unlockFocus()
-        return NSCursor(image: image, hotSpot: NSPoint(x: 8, y: 8))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let glyph = bitmap.makeImage() else { return NSImage(size: size) }
+        return NSImage(cgImage: glyph, size: size)
     }
 
     /// A vertical marker, showing the height the band will take, instead of a
