@@ -54,8 +54,14 @@ final class ScreenshotCoordinator {
     private let recognitionWindow = TextRecognitionWindowController()
 
     /// Creates the coordinator; extensions are offered to the capture toolbar.
-    init(captureExtensions: [any CaptureExtension] = []) {
-        selections = SelectionController(captureExtensions: captureExtensions)
+    init(
+        captureExtensions: [any CaptureExtension] = [],
+        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil
+    ) {
+        selections = SelectionController(
+            captureExtensions: captureExtensions,
+            selectionAppearance: selectionAppearance
+        )
     }
 
     /// The catalog id, also used for the shortcut the settings pane edits.
