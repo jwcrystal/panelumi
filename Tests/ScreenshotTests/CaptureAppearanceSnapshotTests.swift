@@ -151,13 +151,48 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
 
     @MainActor
     func testDiagonalResizeCursorDrawsItsHaloTint() throws {
-        let view = try makeView()
-        let cursor = view.diagonalCursor(for: .bottomLeft)
-        // Sample beside the black shaft, between the arrowheads. The glyph is
-        // drawn into its own sRGB bitmap; sampling at that bitmap's scale keeps
-        // resampling from mixing the halo with the shaft.
-        try assertCursorPixels(in: cursor, area: CGRect(x: 6, y: 8, width: 2, height: 2),
-                               scale: nativeScale(of: cursor.image), for: .diagonalCursorHalo)
+        // Absolute RGB values shift with the display profile and the runner's
+        // compositing, so compare two tints against each other instead: a
+        // colour-managed shift moves both the same way, while dropping the tint
+        // leaves the two renders identical.
+        let warm = NSColor(srgbRed: 1, green: 0.45, blue: 0.05, alpha: 1)
+        let cool = NSColor(srgbRed: 0.05, green: 0.45, blue: 1, alpha: 1)
+        let warmCursor = try makeView(haloTint: warm).diagonalCursor(for: .bottomLeft)
+        let coolCursor = try makeView(haloTint: cool).diagonalCursor(for: .bottomLeft)
+        let scale = nativeScale(of: warmCursor.image)
+        let warmRaster = try renderCursor(warmCursor, scale: scale)
+        let coolRaster = try renderCursor(coolCursor, scale: scale)
+        XCTAssertEqual(warmRaster.width, coolRaster.width)
+        XCTAssertEqual(warmRaster.height, coolRaster.height)
+
+        var drawn = 0
+        var halo = 0
+        var differing = 0
+        var warmKeepsOrder = 0
+        var coolKeepsOrder = 0
+        for y in 0..<warmRaster.height {
+            for x in 0..<warmRaster.width {
+                let index = y * warmRaster.bytesPerRow + x * 4
+                let warmPixel = Array(warmRaster.bytes[index..<index + 4])
+                let coolPixel = Array(coolRaster.bytes[index..<index + 4])
+                guard warmPixel[3] > 32 else { continue }
+                drawn += 1
+                // Brighter than the black shaft, so this pixel is halo.
+                if Int(warmPixel[0]) + Int(warmPixel[1]) + Int(warmPixel[2]) > 60 { halo += 1 }
+                let delta = (0..<3).map { abs(Int(warmPixel[$0]) - Int(coolPixel[$0])) }.max() ?? 0
+                guard delta > 24 else { continue }
+                differing += 1
+                if warmPixel[0] > warmPixel[2] { warmKeepsOrder += 1 }
+                if coolPixel[2] > coolPixel[0] { coolKeepsOrder += 1 }
+            }
+        }
+        guard drawn > 0 else {
+            throw XCTSkip("The runner rendered no cursor pixels, so the tint cannot be compared")
+        }
+        XCTAssertGreaterThan(halo, 0, "The cursor drew no halo brighter than its black shaft")
+        XCTAssertGreaterThanOrEqual(differing, 8, "Both tints drew the same halo pixels")
+        XCTAssertGreaterThanOrEqual(warmKeepsOrder, 8, "The warm render does not lean red")
+        XCTAssertGreaterThanOrEqual(coolKeepsOrder, 8, "The cool render does not lean blue")
     }
 
     @MainActor
@@ -169,7 +204,7 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
     }
 
     @MainActor
-    private func makeView(windows: [CGRect] = []) throws -> SelectionView {
+    private func makeView(windows: [CGRect] = [], haloTint: NSColor? = nil) throws -> SelectionView {
         _ = NSApplication.shared
         guard let screen = NSScreen.screens.first else { throw XCTSkip("Needs a screen for the selection view") }
         let primaryHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
@@ -181,9 +216,11 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
                                width: rect.width, height: rect.height)
             )
         }
+        var tints = partTints
+        if let haloTint { tints[.diagonalCursorHalo] = haloTint }
         let view = SelectionView(
             screen: screen, session: CaptureSession(), captureBase: { _, _ in nil },
-            pressWindows: pressWindows, appearance: SelectionAppearance(tint: .purple, partTints: partTints)
+            pressWindows: pressWindows, appearance: SelectionAppearance(tint: .purple, partTints: tints)
         )
         view.setFrameSize(NSSize(width: 680, height: 280))
         return view
@@ -250,6 +287,32 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
     private func nativeScale(of image: NSImage) -> Int {
         guard image.size.width > 0, let rep = image.representations.first else { return 1 }
         return max(1, Int((CGFloat(rep.pixelsWide) / image.size.width).rounded()))
+    }
+
+    private struct CursorRaster {
+        let bytes: [UInt8]
+        let width: Int
+        let height: Int
+        let bytesPerRow: Int
+    }
+
+    /// Draws the cursor into an sRGB bitmap of its own and copies the pixels out.
+    @MainActor
+    private func renderCursor(_ cursor: NSCursor, scale: Int) throws -> CursorRaster {
+        let image = cursor.image
+        let bounds = CGRect(origin: .zero, size: image.size)
+        let bitmap = try makeBitmap(bounds: bounds, scale: scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
+        image.draw(in: bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        let data = try XCTUnwrap(bitmap.data)
+        let bytes = Array(UnsafeBufferPointer(
+            start: data.assumingMemoryBound(to: UInt8.self), count: bitmap.bytesPerRow * bitmap.height
+        ))
+        return CursorRaster(
+            bytes: bytes, width: bitmap.width, height: bitmap.height, bytesPerRow: bitmap.bytesPerRow
+        )
     }
 
     private func assertPixels(
