@@ -765,7 +765,7 @@ final class SelectionView: NSView {
         addCursorRect(bounds, cursor: cursor(for: session.tool))
     }
 
-    private func cursor(for tool: CaptureSession.Tool) -> NSCursor {
+    func cursor(for tool: CaptureSession.Tool) -> NSCursor {
         tool == .highlighter ? markerCursor : .crosshair
     }
 
@@ -860,7 +860,7 @@ final class SelectionView: NSView {
 
     /// macOS 14 has no corner resize cursors, so the diagonals are drawn here
     /// with a contrasting halo to stay visible over a screenshot.
-    private func diagonalCursor(for handle: Handle) -> NSCursor {
+    func diagonalCursor(for handle: Handle) -> NSCursor {
         switch handle {
         case .topLeft, .bottomRight: return upLeftDownRightCursor
         default: return upRightDownLeftCursor

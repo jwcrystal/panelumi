@@ -62,6 +62,8 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
         .annotationHandle: .blue,
         .sizeLabel: NSColor(srgbRed: 0.35, green: 1, blue: 0.7, alpha: 1),
         .selectionHint: NSColor(srgbRed: 0.8, green: 0.5, blue: 1, alpha: 1),
+        .diagonalCursorHalo: NSColor(srgbRed: 0.25, green: 0.65, blue: 0.75, alpha: 1),
+        .markerCursorFill: NSColor(srgbRed: 0.75, green: 0.3, blue: 0.55, alpha: 1),
     ]
 
     @MainActor
@@ -148,6 +150,23 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
     }
 
     @MainActor
+    func testDiagonalResizeCursorDrawsItsHaloTint() throws {
+        let view = try makeView()
+        let cursor = view.diagonalCursor(for: .bottomLeft)
+        // Sample beside the black shaft, between the arrowheads.
+        try assertCursorPixels(in: cursor, area: CGRect(x: 6, y: 8, width: 2, height: 2),
+                               for: .diagonalCursorHalo)
+    }
+
+    @MainActor
+    func testHighlighterCursorDrawsItsFillTint() throws {
+        let view = try makeView()
+        let cursor = view.cursor(for: .highlighter)
+        try assertCursorPixels(in: cursor, area: CGRect(x: 4, y: 12, width: 1, height: 2),
+                               for: .markerCursorFill)
+    }
+
+    @MainActor
     private func makeView(windows: [CGRect] = []) throws -> SelectionView {
         _ = NSApplication.shared
         guard let screen = NSScreen.screens.first else { throw XCTSkip("Needs a screen for the selection view") }
@@ -207,6 +226,22 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
         view.draw(view.bounds)
         NSGraphicsContext.restoreGraphicsState()
         try assertPixels(in: bitmap, scale: scale, area: area, color: color, opacity: opacity, label, line: line)
+    }
+
+    @MainActor
+    private func assertCursorPixels(
+        in cursor: NSCursor, area: CGRect, for part: SelectionAppearance.Part, line: UInt = #line
+    ) throws {
+        let scale = 4
+        let image = cursor.image
+        let bounds = CGRect(origin: .zero, size: image.size)
+        let bitmap = try makeBitmap(bounds: bounds, scale: scale)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
+        image.draw(in: bounds)
+        NSGraphicsContext.restoreGraphicsState()
+        try assertPixels(in: bitmap, scale: scale, area: area, color: try XCTUnwrap(partTints[part]),
+                         opacity: 0.95, "\(part)", line: line)
     }
 
     private func assertPixels(
