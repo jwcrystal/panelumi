@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class ScreenshotCoordinator {
     private let selections: SelectionController
+    private let captureHandoffProvider: (any CaptureHandoffProvider)?
     private let capture = ScreenCaptureService()
     /// Base-region and live captures share the capture service's content
     /// cache, so they run one at a time. Window captures are not serialised.
@@ -56,11 +57,14 @@ final class ScreenshotCoordinator {
     /// Creates the coordinator; extensions are offered to the capture toolbar.
     init(
         captureExtensions: [any CaptureExtension] = [],
-        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil
+        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil,
+        captureHandoffProvider: (any CaptureHandoffProvider)? = nil
     ) {
+        self.captureHandoffProvider = captureHandoffProvider
         selections = SelectionController(
             captureExtensions: captureExtensions,
-            selectionAppearance: selectionAppearance
+            selectionAppearance: selectionAppearance,
+            captureHandoffProvider: captureHandoffProvider
         )
     }
 

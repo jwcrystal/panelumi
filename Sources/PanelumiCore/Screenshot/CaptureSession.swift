@@ -104,6 +104,7 @@ final class CaptureSession: ObservableObject {
     /// Extensions for the capture toolbar. Set once per capture by the
     /// controller; the views read it.
     var captureExtensions: [any CaptureExtension] = []
+    var captureHandoffProvider: (any CaptureHandoffProvider)?
     /// The toolbar items of `captureExtensions`, snapshotted when the user
     /// starts editing (once per editing view; a selection spanning two displays
     /// reads the items for each). The toolbar body reads this instead of calling

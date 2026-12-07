@@ -30,13 +30,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         captureExtensions: [any CaptureExtension] = [],
         menuItemProviders: [any MenuItemProvider] = [],
         settingsPageProviders: [any SettingsPageProvider] = [],
-        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil
+        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil,
+        captureHandoffProvider: (any CaptureHandoffProvider)? = nil
     ) {
         self.menuItemProviders = menuItemProviders
         self.settingsPageProviders = settingsPageProviders
         screenshot = ScreenshotCoordinator(
             captureExtensions: captureExtensions,
-            selectionAppearance: selectionAppearance
+            selectionAppearance: selectionAppearance,
+            captureHandoffProvider: captureHandoffProvider
         )
         super.init()
     }

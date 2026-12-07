@@ -37,11 +37,13 @@ final class SelectionController {
     /// with duplicates removed, keeping the first of each identifier.
     init(
         captureExtensions: [any CaptureExtension] = [],
-        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil
+        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil,
+        captureHandoffProvider: (any CaptureHandoffProvider)? = nil
     ) {
         self.selectionAppearance = selectionAppearance
         var seen: Set<String> = []
         session.captureExtensions = captureExtensions.filter { seen.insert($0.identifier).inserted }
+        session.captureHandoffProvider = captureHandoffProvider
     }
 
     /// The level every capture overlay sits at. Nothing may draw above a
