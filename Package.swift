@@ -15,5 +15,12 @@ let package = Package(
         .executableTarget(name: "Panelumi", dependencies: ["PanelumiCore"]),
         .testTarget(name: "PanelumiKitTests", dependencies: ["PanelumiKit"]),
         .testTarget(name: "ScreenshotTests", dependencies: ["PanelumiCore"]),
+        // A client of PanelumiCore, not a @testable one: complete concurrency
+        // checking makes a non-Sendable handoff a compile error here.
+        .testTarget(
+            name: "HandoffContractTests",
+            dependencies: ["PanelumiCore"],
+            swiftSettings: [.unsafeFlags(["-strict-concurrency=complete", "-warnings-as-errors"])]
+        ),
     ]
 )
