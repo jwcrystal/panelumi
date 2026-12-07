@@ -42,10 +42,7 @@ enum ScreenshotSaver {
         )
         let url = uniqueURL(in: folder, name: name)
 
-        // The bitmap rep holds every captured pixel; asking the image itself
-        // would rasterise it at its point size and halve a Retina capture.
-        let bitmap = image.representations.lazy.compactMap { $0 as? NSBitmapImageRep }.first
-        guard let cgImage = bitmap?.cgImage ?? image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+        guard let cgImage = bitmapImage(in: image),
               let destination = CGImageDestinationCreateWithURL(
                   url as CFURL,
                   format.utType.identifier as CFString,
@@ -77,6 +74,13 @@ enum ScreenshotSaver {
 
         CGImageDestinationAddImage(destination, cgImage, properties as CFDictionary)
         return CGImageDestinationFinalize(destination) ? url : nil
+    }
+
+    /// The bitmap rep holds every captured pixel; asking the image itself
+    /// would rasterise it at its point size and halve a Retina capture.
+    static func bitmapImage(in image: NSImage) -> CGImage? {
+        let bitmap = image.representations.lazy.compactMap { $0 as? NSBitmapImageRep }.first
+        return bitmap?.cgImage ?? image.cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
 
     /// Two captures inside the same second must not overwrite each other.

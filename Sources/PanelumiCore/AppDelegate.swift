@@ -30,16 +30,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         captureExtensions: [any CaptureExtension] = [],
         menuItemProviders: [any MenuItemProvider] = [],
         settingsPageProviders: [any SettingsPageProvider] = [],
-        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil
+        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil,
+        captureHandoffProvider: (any CaptureHandoffProvider)? = nil
     ) {
         self.menuItemProviders = menuItemProviders
         self.settingsPageProviders = settingsPageProviders
         screenshot = ScreenshotCoordinator(
             captureExtensions: captureExtensions,
-            selectionAppearance: selectionAppearance
+            selectionAppearance: selectionAppearance,
+            captureHandoffProvider: captureHandoffProvider
         )
         super.init()
     }
+
+    /// The coordinator built from the launch options, for tests that check the
+    /// injection chain without starting the app.
+    var screenshotForDebug: ScreenshotCoordinator { screenshot }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // One menu-bar icon per user: a second instance would add a duplicate

@@ -22,6 +22,7 @@ final class TextEntryTests: XCTestCase {
             case .copy: session.onCopy()
             case .save: session.onSave()
             case .pin: session.onPin()
+            case .handoff: XCTFail("handoff requires an explicitly injected button")
             case .recognizeText: XCTFail("not a toolbar action")
             }
 

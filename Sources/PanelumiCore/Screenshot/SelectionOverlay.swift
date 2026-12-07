@@ -37,11 +37,13 @@ final class SelectionController {
     /// with duplicates removed, keeping the first of each identifier.
     init(
         captureExtensions: [any CaptureExtension] = [],
-        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil
+        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil,
+        captureHandoffProvider: (any CaptureHandoffProvider)? = nil
     ) {
         self.selectionAppearance = selectionAppearance
         var seen: Set<String> = []
         session.captureExtensions = captureExtensions.filter { seen.insert($0.identifier).inserted }
+        session.captureHandoffProvider = captureHandoffProvider
     }
 
     /// The level every capture overlay sits at. Nothing may draw above a
@@ -1416,12 +1418,14 @@ final class SelectionView: NSView {
         session.annotations = []
         updateImagePointSize()
         session.extensionToolbarItems = CaptureSession.toolbarEntries(for: session.captureExtensions)
+        session.captureHandoffButton = session.captureHandoffProvider?.button
         session.captureActionsAllowed = windowTargets.isEmpty
         session.onUndo = { [weak self] in self?.performHistory(.undo) }
         session.onRedo = { [weak self] in self?.performHistory(.redo) }
         session.onCopy = { [weak self] in self?.finish(.copy) }
         session.onSave = { [weak self] in self?.finish(.save) }
         session.onPin = { [weak self] in self?.finish(.pin) }
+        session.onHandoff = { [weak self] in self?.finish(.handoff) }
         session.onClose = { [weak self] in self?.onCancel?() }
 
         installToolbar()
@@ -1609,6 +1613,11 @@ final class SelectionView: NSView {
 
     private func finish(_ output: CaptureSession.Output) {
         guard !isFinishing else { return }
+        if output == .handoff {
+            guard !session.takeoverActive,
+                  session.captureHandoffButton != nil,
+                  session.captureHandoffProvider?.button != nil else { return }
+        }
         commitTextFieldIfNeeded(droppingComposition: true)
         if !windowTargets.isEmpty || finishOnSelect != nil, let baseTask {
             isFinishing = true

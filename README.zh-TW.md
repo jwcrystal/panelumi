@@ -147,6 +147,7 @@ Sources/Panelumi/            # 精簡的執行檔
   main.swift                   # 呼叫 PanelumiLauncher.run()
 Tests/PanelumiKitTests/          # 開關、設定、快速鍵、垃圾桶計數
 Tests/ScreenshotTests/         # 標註歷史、樣式、擷取與選取
+Tests/HandoffContractTests/    # 以非 @testable 的外部模組驗 handoff 公開 API 與 Sendable
 ```
 
 ### 每個開關怎麼實作

@@ -14,31 +14,37 @@ public struct LaunchOptions: Equatable, Sendable {
     public var settingsPageProviders: [any SettingsPageProvider]
     /// Called once when a screenshot selection starts. With no closure, the frame is white.
     public var selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)?
+    /// Optional receiver for an explicit capture output button. Nil leaves capture unchanged.
+    public var captureHandoffProvider: (any CaptureHandoffProvider)?
 
     public init(
         identity: AppIdentity = .standard,
         captureExtensions: [any CaptureExtension] = [],
         menuItemProviders: [any MenuItemProvider] = [],
         settingsPageProviders: [any SettingsPageProvider] = [],
-        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil
+        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil,
+        captureHandoffProvider: (any CaptureHandoffProvider)? = nil
     ) {
         self.identity = identity
         self.captureExtensions = captureExtensions
         self.menuItemProviders = menuItemProviders
         self.settingsPageProviders = settingsPageProviders
         self.selectionAppearance = selectionAppearance
+        self.captureHandoffProvider = captureHandoffProvider
     }
 
     /// Two options are equal when they share an identity and list the same
     /// extension, menu item and settings page provider identifiers in the
-    /// same order. The appearance closures are compared only by their presence,
-    /// without calling them.
+    /// same order, and the same optional handoff provider identifier. The
+    /// appearance closures are compared only by their presence, without
+    /// calling them.
     public static func == (lhs: LaunchOptions, rhs: LaunchOptions) -> Bool {
         lhs.identity == rhs.identity
             && lhs.captureExtensions.map(\.identifier) == rhs.captureExtensions.map(\.identifier)
             && lhs.menuItemProviders.map(\.identifier) == rhs.menuItemProviders.map(\.identifier)
             && lhs.settingsPageProviders.map(\.identifier) == rhs.settingsPageProviders.map(\.identifier)
             && (lhs.selectionAppearance == nil) == (rhs.selectionAppearance == nil)
+            && lhs.captureHandoffProvider?.identifier == rhs.captureHandoffProvider?.identifier
     }
 }
 
@@ -112,15 +118,23 @@ public enum PanelumiLauncher {
         }
 
         let application = NSApplication.shared
-        let delegate = AppDelegate(
-            captureExtensions: options.captureExtensions,
-            menuItemProviders: options.menuItemProviders,
-            settingsPageProviders: options.settingsPageProviders,
-            selectionAppearance: options.selectionAppearance
-        )
+        let delegate = makeDelegate(options)
         application.delegate = delegate
         application.setActivationPolicy(.accessory)
         application.run()
+    }
+
+    /// Builds the delegate `run` installs. Separate from `run` so a test can
+    /// check that launch options reach the app without starting its event loop.
+    @MainActor
+    static func makeDelegate(_ options: LaunchOptions) -> AppDelegate {
+        AppDelegate(
+            captureExtensions: options.captureExtensions,
+            menuItemProviders: options.menuItemProviders,
+            settingsPageProviders: options.settingsPageProviders,
+            selectionAppearance: options.selectionAppearance,
+            captureHandoffProvider: options.captureHandoffProvider
+        )
     }
 }
 
