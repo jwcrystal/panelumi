@@ -38,7 +38,7 @@ public struct CaptureHandoffButton: Equatable, Sendable {
 }
 
 /// A composed capture, not an output file or an editable capture session.
-public struct CaptureHandoff {
+public struct CaptureHandoff: Sendable {
     /// Full-resolution composed pixels; dimensions come from this image.
     public let image: CGImage
     /// Actual density chosen by the capture pipeline, independent of later UI.
