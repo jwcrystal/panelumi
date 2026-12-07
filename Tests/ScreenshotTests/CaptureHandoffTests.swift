@@ -186,13 +186,36 @@ final class CaptureHandoffTests: XCTestCase {
     }
 
     @MainActor
-    func testRecognitionSelectionDoesNotOfferHandoff() throws {
+    func testRecognitionSelectionDoesNotOfferHandoffOrChangeItsPixels() async throws {
+        for receiver in [nil, HandoffReceiver(hidden: true), HandoffReceiver()] {
+            let harness = try Harness(receiver: receiver, finishOnSelect: .recognizeText)
+            defer { harness.cleanup() }
+            XCTAssertNil(harness.view.toolbarHost)
+            await fulfillment(of: [harness.finished], timeout: 3)
+            XCTAssertEqual(harness.outputs, [.recognizeText])
+            let image = try XCTUnwrap(harness.payloads.first?.base)
+            XCTAssertEqual(try rgba(image), try rgba(harness.source))
+            XCTAssertEqual(receiver?.buttonReads ?? 0, 0)
+            XCTAssertTrue(receiver?.received.isEmpty ?? true)
+        }
+    }
+
+    @MainActor
+    func testExportPreferencesAreReadAtHandoffNotAtButtonDisplay() async throws {
+        let key = ScreenshotPreferences.qualityKey
+        let stored = UserDefaults.standard.object(forKey: key)
+        defer {
+            if let stored { UserDefaults.standard.set(stored, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        UserDefaults.standard.set(0.3, forKey: key)
         let receiver = HandoffReceiver()
-        let harness = try Harness(receiver: receiver, finishOnSelect: .recognizeText)
+        let harness = try Harness(receiver: receiver)
         defer { harness.cleanup() }
-        XCTAssertNil(harness.view.toolbarHost)
-        XCTAssertEqual(receiver.buttonReads, 0)
-        XCTAssertTrue(receiver.received.isEmpty)
+        UserDefaults.standard.set(0.8, forKey: key)
+        harness.controller.session.onHandoff()
+        await fulfillment(of: [harness.finished], timeout: 3)
+        XCTAssertEqual(receiver.received.first?.exportSettings.quality, 0.8)
     }
 
     // MARK: - Helpers
