@@ -29,11 +29,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     init(
         captureExtensions: [any CaptureExtension] = [],
         menuItemProviders: [any MenuItemProvider] = [],
-        settingsPageProviders: [any SettingsPageProvider] = []
+        settingsPageProviders: [any SettingsPageProvider] = [],
+        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil
     ) {
         self.menuItemProviders = menuItemProviders
         self.settingsPageProviders = settingsPageProviders
-        screenshot = ScreenshotCoordinator(captureExtensions: captureExtensions)
+        screenshot = ScreenshotCoordinator(
+            captureExtensions: captureExtensions,
+            selectionAppearance: selectionAppearance
+        )
         super.init()
     }
 

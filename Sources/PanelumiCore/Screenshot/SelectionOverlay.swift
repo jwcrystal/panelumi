@@ -28,13 +28,18 @@ final class SelectionController {
     /// The host's live-capture handler, as handed to `begin`. Defaults to
     /// failing so a caller that does not offer live capture still compiles.
     private var captureLive: @MainActor (CGRect, NSScreen) async -> CGImage? = { _, _ in nil }
+    private let selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)?
 
     let session = CaptureSession()
     private(set) var isActive = false
 
     /// Creates the controller; extensions are passed to the capture session
     /// with duplicates removed, keeping the first of each identifier.
-    init(captureExtensions: [any CaptureExtension] = []) {
+    init(
+        captureExtensions: [any CaptureExtension] = [],
+        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil
+    ) {
+        self.selectionAppearance = selectionAppearance
         var seen: Set<String> = []
         session.captureExtensions = captureExtensions.filter { seen.insert($0.identifier).inserted }
     }
@@ -93,6 +98,7 @@ final class SelectionController {
         self.captureLive = captureLive
         session.annotations = []
         session.resetHistory()
+        let appearance = selectionAppearance?() ?? SelectionAppearance()
 
         // Activate before any overlay exists. On macOS 14 activation is
         // cooperative: a window ordered front into an inactive app is not
@@ -109,7 +115,8 @@ final class SelectionController {
                 captureWindows: captureWindows,
                 captureBase: captureBase,
                 frozenScreen: frozenScreen,
-                pressWindows: pressWindows
+                pressWindows: pressWindows,
+                appearance: appearance
             )
             view.finishOnSelect = finishOnSelect
             view.onCapture = { [weak self] payload, output in
@@ -146,25 +153,12 @@ final class SelectionController {
             view.primeHover(at: local)
             view.primeSample(at: local)
             if let frozenScreen, initialSelection == nil {
-                view.layer?.contentsGravity = .resize
-                // The view drawn once, so the first composite already carries
-                // the dim, the pointer's window and the hints. The backdrop is
-                // the fallback for a view that cannot be drawn off screen; it
-                // leaves the hints to the first draw.
-                if let rendered = view.renderedImage() {
-                    view.layer?.contents = rendered
-                    // The layer already carries the view's finished look. A
-                    // draw of its own would land a frame later, and anything
-                    // that differed in it would show as the screen changing
-                    // after the freeze.
-                    view.needsDisplay = false
-                } else {
-                    view.layer?.contents = Self.backdrop(
-                        of: frozenScreen,
-                        scale: CGFloat(frozenScreen.width) / max(1, screen.frame.width),
-                        hovering: view.hovered?.rect
-                    )
-                }
+                Self.installInitialBackdrop(
+                    on: view,
+                    frozenScreen: frozenScreen,
+                    scale: CGFloat(frozenScreen.width) / max(1, screen.frame.width),
+                    render: { $0.renderedImage() }
+                )
             }
             window.orderFrontRegardless()
             windows.append(window)
@@ -188,10 +182,38 @@ final class SelectionController {
         DispatchQueue.main.async { [weak self] in self?.claimFocus() }
     }
 
+    static func installInitialBackdrop(
+        on view: SelectionView,
+        frozenScreen: CGImage,
+        scale: CGFloat,
+        render: (SelectionView) -> CGImage?
+    ) {
+        view.layer?.contentsGravity = .resize
+        // The first composite already carries the dim, highlight and hints.
+        // The fallback leaves hints to the first draw if rendering fails.
+        if let rendered = render(view) {
+            view.layer?.contents = rendered
+            // A later draw with a different image could look like a flash.
+            view.needsDisplay = false
+        } else {
+            view.layer?.contents = backdrop(
+                of: frozenScreen,
+                scale: scale,
+                hovering: view.hovered?.rect,
+                appearance: view.selectionAppearance
+            )
+        }
+    }
+
     /// The frozen frame as the overlay will look once it has drawn: dimmed,
     /// with the window a click would capture left out of the dim and outlined,
     /// so the first composite and the first draw agree.
-    static func backdrop(of image: CGImage, scale: CGFloat, hovering hovered: CGRect?) -> CGImage? {
+    static func backdrop(
+        of image: CGImage,
+        scale: CGFloat,
+        hovering hovered: CGRect?,
+        appearance: SelectionAppearance
+    ) -> CGImage? {
         let width = image.width, height = image.height
         guard let context = CGContext(
             data: nil,
@@ -217,7 +239,7 @@ final class SelectionController {
         context.fillPath(using: .evenOdd)
 
         if let hoveredPixels {
-            context.setStrokeColor(CGColor(gray: 1, alpha: 0.9))
+            context.setStrokeColor(appearance.backdropOutlineColor)
             context.setLineWidth(scale)
             context.addRect(hoveredPixels)
             context.strokePath()
@@ -633,6 +655,7 @@ final class SelectionView: NSView {
 
     let screen: NSScreen
     let session: CaptureSession
+    let selectionAppearance: SelectionAppearance
     private let captureWindows: ([CaptureWindowTarget], CGRect, NSScreen) async -> CGImage?
     private let captureBase: (CGRect, NSScreen) async -> CGImage?
     /// A frame taken before the overlay appeared, shown in place of the live
@@ -706,10 +729,12 @@ final class SelectionView: NSView {
         captureWindows: @escaping ([CaptureWindowTarget], CGRect, NSScreen) async -> CGImage? = { _, _, _ in nil },
         captureBase: @escaping (CGRect, NSScreen) async -> CGImage?,
         frozenScreen: CGImage? = nil,
-        pressWindows: [PressWindow] = []
+        pressWindows: [PressWindow] = [],
+        appearance: SelectionAppearance
     ) {
         self.screen = screen
         self.session = session
+        self.selectionAppearance = appearance
         self.captureWindows = captureWindows
         self.captureBase = captureBase
         self.frozenScreen = frozenScreen
@@ -737,10 +762,10 @@ final class SelectionView: NSView {
     }
 
     override func resetCursorRects() {
-        addCursorRect(bounds, cursor: Self.cursor(for: session.tool))
+        addCursorRect(bounds, cursor: cursor(for: session.tool))
     }
 
-    private static func cursor(for tool: CaptureSession.Tool) -> NSCursor {
+    func cursor(for tool: CaptureSession.Tool) -> NSCursor {
         tool == .highlighter ? markerCursor : .crosshair
     }
 
@@ -770,14 +795,14 @@ final class SelectionView: NSView {
     private func cursor(for shape: PointerShape) -> NSCursor {
         switch shape {
         case .regionHandle(let handle), .annotationHandle(let handle):
-            return Self.resizeCursor(for: handle)
+            return resizeCursor(for: handle)
         case .annotation:
             return .openHand
         case .region:
             // Before editing the frame is dragged as a whole; after it, the
             // region itself only resizes, so only the tool has something to do.
             if !editing { return .openHand }
-            return session.tool == .select ? .arrow : Self.cursor(for: session.tool)
+            return session.tool == .select ? .arrow : cursor(for: session.tool)
         case .nothing:
             return .crosshair
         }
@@ -801,19 +826,19 @@ final class SelectionView: NSView {
         case .moving, .movingAnnotation:
             NSCursor.closedHand.set()
         case .resizing(let handle, _), .resizingAnnotation(let handle, _, _, _):
-            Self.resizeCursor(for: handle).set()
+            resizeCursor(for: handle).set()
         case .none, .creating, .drawing:
             cursor(for: pointerShape(at: lastMousePoint)).set()
         }
     }
 
-    private static func resizeCursor(for handle: Handle) -> NSCursor {
+    private func resizeCursor(for handle: Handle) -> NSCursor {
         switch handle {
         case .left, .right: return .resizeLeftRight
         case .top, .bottom: return .resizeUpDown
         default:
             if #available(macOS 15.0, *) {
-                return .frameResize(position: frameResizePosition(for: handle), directions: .all)
+                return .frameResize(position: Self.frameResizePosition(for: handle), directions: .all)
             }
             return diagonalCursor(for: handle)
         }
@@ -834,25 +859,44 @@ final class SelectionView: NSView {
     }
 
     /// macOS 14 has no corner resize cursors, so the diagonals are drawn here
-    /// with a white halo to stay visible over any screenshot.
-    private static func diagonalCursor(for handle: Handle) -> NSCursor {
+    /// with a contrasting halo to stay visible over a screenshot.
+    func diagonalCursor(for handle: Handle) -> NSCursor {
         switch handle {
         case .topLeft, .bottomRight: return upLeftDownRightCursor
         default: return upRightDownLeftCursor
         }
     }
 
-    private static let upLeftDownRightCursor = makeDiagonalCursor(
+    private lazy var upLeftDownRightCursor = makeDiagonalCursor(
         from: NSPoint(x: 3, y: 13), to: NSPoint(x: 13, y: 3)
     )
-    private static let upRightDownLeftCursor = makeDiagonalCursor(
+    private lazy var upRightDownLeftCursor = makeDiagonalCursor(
         from: NSPoint(x: 3, y: 3), to: NSPoint(x: 13, y: 13)
     )
 
-    private static func makeDiagonalCursor(from start: NSPoint, to end: NSPoint) -> NSCursor {
+    private func makeDiagonalCursor(from start: NSPoint, to end: NSPoint) -> NSCursor {
+        let image = diagonalCursorImage(
+            from: start, to: end, tint: selectionAppearance.color(for: .diagonalCursorHalo)
+        )
+        return NSCursor(image: image, hotSpot: NSPoint(x: 8, y: 8))
+    }
+
+    /// Draws the glyph into an sRGB bitmap of its own. `lockFocus` keeps the
+    /// pixels in the display's colour space, so the halo's colour depended on
+    /// the screen the cursor was made on; an sRGB bitmap keeps the tint the
+    /// caller asked for on every display.
+    private func diagonalCursorImage(from start: NSPoint, to end: NSPoint, tint: NSColor) -> NSImage {
         let size = NSSize(width: 16, height: 16)
-        let image = NSImage(size: size)
-        image.lockFocus()
+        let scale = 2
+        let pixels = Int(size.width) * scale
+        guard let bitmap = CGContext(
+            data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return NSImage(size: size) }
+        bitmap.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
         let path = NSBezierPath()
         path.move(to: start)
         path.line(to: end)
@@ -868,19 +912,20 @@ final class SelectionView: NSView {
         }
         path.lineCapStyle = .round
         path.lineJoinStyle = .round
-        NSColor.white.withAlphaComponent(0.95).setStroke()
+        tint.setStroke()
         path.lineWidth = 4
         path.stroke()
         NSColor.black.setStroke()
         path.lineWidth = 1.8
         path.stroke()
-        image.unlockFocus()
-        return NSCursor(image: image, hotSpot: NSPoint(x: 8, y: 8))
+        NSGraphicsContext.restoreGraphicsState()
+        guard let glyph = bitmap.makeImage() else { return NSImage(size: size) }
+        return NSImage(cgImage: glyph, size: size)
     }
 
     /// A vertical marker, showing the height the band will take, instead of a
     /// crosshair.
-    private static let markerCursor: NSCursor = {
+    private lazy var markerCursor: NSCursor = {
         let size = NSSize(width: 9, height: 26)
         let image = NSImage(size: size)
         image.lockFocus()
@@ -889,7 +934,7 @@ final class SelectionView: NSView {
             xRadius: 3,
             yRadius: 3
         )
-        NSColor.white.withAlphaComponent(0.95).setFill()
+        selectionAppearance.color(for: .markerCursorFill).setFill()
         body.fill()
         NSColor.black.withAlphaComponent(0.7).setStroke()
         body.lineWidth = 1.2
@@ -919,7 +964,7 @@ final class SelectionView: NSView {
             if isTakeoverOwner, let selection {
                 let stroke = NSBezierPath(rect: selection)
                 stroke.lineWidth = 1
-                NSColor.white.withAlphaComponent(0.9).setStroke()
+                selectionAppearance.color(for: .takeoverOutline).setStroke()
                 stroke.stroke()
             }
             return
@@ -976,7 +1021,7 @@ final class SelectionView: NSView {
             if windowTargets.isEmpty { drawHandles(for: selection) }
             let stroke = NSBezierPath(rect: selection)
             stroke.lineWidth = 1
-            NSColor.white.withAlphaComponent(0.9).setStroke()
+            selectionAppearance.color(for: .editorOutline).setStroke()
             stroke.stroke()
             if windowCaptureFailed {
                 drawHint(t("The selected window could not be captured. Press Esc to try again."))
@@ -984,14 +1029,14 @@ final class SelectionView: NSView {
         } else {
             let stroke = NSBezierPath(rect: selection)
             stroke.lineWidth = 1
-            NSColor.white.withAlphaComponent(0.9).setStroke()
+            selectionAppearance.color(for: .regionOutline).setStroke()
             stroke.stroke()
 
             for target in windowTargets {
                 let outline = NSBezierPath(rect: target.rect)
                 outline.lineWidth = 1.5
                 outline.setLineDash([5, 3], count: 2, phase: 0)
-                NSColor.white.withAlphaComponent(0.9).setStroke()
+                selectionAppearance.color(for: .addedWindowOutline).setStroke()
                 outline.stroke()
             }
 
@@ -1021,7 +1066,7 @@ final class SelectionView: NSView {
         if selection != nil {
             path.setLineDash([5, 3], count: 2, phase: 0)
         }
-        NSColor.white.withAlphaComponent(0.9).setStroke()
+        selectionAppearance.color(for: .hoveredWindowOutline).setStroke()
         path.stroke()
     }
 
@@ -1050,7 +1095,7 @@ final class SelectionView: NSView {
         guard hasResizeHandles(session.annotations[index].shape) else { return }
 
         for box in handleRects(for: rect).values {
-            NSColor.white.setFill()
+            selectionAppearance.color(for: .annotationHandle).setFill()
             NSColor.controlAccentColor.setStroke()
             let handle = NSBezierPath(roundedRect: box, xRadius: 2, yRadius: 2)
             handle.lineWidth = 1.5
@@ -1068,7 +1113,7 @@ final class SelectionView: NSView {
     }
 
     private func drawHandles(for rect: CGRect) {
-        NSColor.white.setFill()
+        selectionAppearance.color(for: .regionHandle).setFill()
         NSColor.black.withAlphaComponent(0.35).setStroke()
 
         for handleRect in handleRects(for: rect).values {
@@ -1082,7 +1127,7 @@ final class SelectionView: NSView {
     private func drawLabel(_ text: String, above rect: CGRect) {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: NSColor.white,
+            .foregroundColor: selectionAppearance.color(for: .sizeLabel),
         ]
         let string = NSAttributedString(string: text, attributes: attributes)
         let size = string.size()
@@ -1112,7 +1157,7 @@ final class SelectionView: NSView {
             string: text,
             attributes: [
                 .font: NSFont.systemFont(ofSize: 13, weight: .medium),
-                .foregroundColor: NSColor.white.withAlphaComponent(0.9),
+                .foregroundColor: selectionAppearance.color(for: .selectionHint),
             ]
         )
         let size = string.size()

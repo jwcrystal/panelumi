@@ -12,27 +12,33 @@ public struct LaunchOptions: Equatable, Sendable {
     public var menuItemProviders: [any MenuItemProvider]
     /// Providers of extra Settings pages. Empty by default; with none, the window is unchanged.
     public var settingsPageProviders: [any SettingsPageProvider]
+    /// Called once when a screenshot selection starts. With no closure, the frame is white.
+    public var selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)?
 
     public init(
         identity: AppIdentity = .standard,
         captureExtensions: [any CaptureExtension] = [],
         menuItemProviders: [any MenuItemProvider] = [],
-        settingsPageProviders: [any SettingsPageProvider] = []
+        settingsPageProviders: [any SettingsPageProvider] = [],
+        selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil
     ) {
         self.identity = identity
         self.captureExtensions = captureExtensions
         self.menuItemProviders = menuItemProviders
         self.settingsPageProviders = settingsPageProviders
+        self.selectionAppearance = selectionAppearance
     }
 
     /// Two options are equal when they share an identity and list the same
     /// extension, menu item and settings page provider identifiers in the
-    /// same order.
+    /// same order. The appearance closures are compared only by their presence,
+    /// without calling them.
     public static func == (lhs: LaunchOptions, rhs: LaunchOptions) -> Bool {
         lhs.identity == rhs.identity
             && lhs.captureExtensions.map(\.identifier) == rhs.captureExtensions.map(\.identifier)
             && lhs.menuItemProviders.map(\.identifier) == rhs.menuItemProviders.map(\.identifier)
             && lhs.settingsPageProviders.map(\.identifier) == rhs.settingsPageProviders.map(\.identifier)
+            && (lhs.selectionAppearance == nil) == (rhs.selectionAppearance == nil)
     }
 }
 
@@ -109,7 +115,8 @@ public enum PanelumiLauncher {
         let delegate = AppDelegate(
             captureExtensions: options.captureExtensions,
             menuItemProviders: options.menuItemProviders,
-            settingsPageProviders: options.settingsPageProviders
+            settingsPageProviders: options.settingsPageProviders,
+            selectionAppearance: options.selectionAppearance
         )
         application.delegate = delegate
         application.setActivationPolicy(.accessory)

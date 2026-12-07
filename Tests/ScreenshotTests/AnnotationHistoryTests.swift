@@ -573,12 +573,16 @@ final class AnnotationHistoryTests: XCTestCase {
         var requestedRects: [CGRect] = []
         let firstBase = expectation(description: "initial frozen base")
         let reloadedBase = expectation(description: "resized base reloaded")
-        let view = SelectionView(screen: screen, session: session) { rect, _ in
-            requestedRects.append(rect)
-            if requestedRects.count == 1 { firstBase.fulfill() }
-            if requestedRects.count == 2 { reloadedBase.fulfill() }
-            return source
-        }
+        let view = SelectionView(
+            screen: screen, session: session,
+            captureBase: { rect, _ in
+                requestedRects.append(rect)
+                if requestedRects.count == 1 { firstBase.fulfill() }
+                if requestedRects.count == 2 { reloadedBase.fulfill() }
+                return source
+            },
+            appearance: SelectionAppearance()
+        )
         let region = CGRect(x: 20, y: 20, width: 200, height: 160)
         view.presetSelection(region)
         await fulfillment(of: [firstBase], timeout: 2)
@@ -607,7 +611,9 @@ final class AnnotationHistoryTests: XCTestCase {
     private func makeEditingView() -> (SelectionView, CaptureSession) {
         let screen = NSScreen.screens[0]
         let session = CaptureSession()
-        let view = SelectionView(screen: screen, session: session) { _, _ in nil }
+        let view = SelectionView(
+            screen: screen, session: session, captureBase: { _, _ in nil }, appearance: SelectionAppearance()
+        )
         view.presetSelection(CGRect(x: 20, y: 20, width: 400, height: 300))
         return (view, session)
     }

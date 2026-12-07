@@ -34,7 +34,8 @@ final class CaptureBackdropTests: XCTestCase {
 
         let backdrop = try XCTUnwrap(
             SelectionController.backdrop(
-                of: source, scale: 1, hovering: CGRect(x: 10, y: 10, width: 20, height: 20)
+                of: source, scale: 1, hovering: CGRect(x: 10, y: 10, width: 20, height: 20),
+                appearance: SelectionAppearance()
             )
         )
 
@@ -50,7 +51,7 @@ final class CaptureBackdropTests: XCTestCase {
         let source = try XCTUnwrap(white(side: 20))
 
         let backdrop = try XCTUnwrap(
-            SelectionController.backdrop(of: source, scale: 1, hovering: nil)
+            SelectionController.backdrop(of: source, scale: 1, hovering: nil, appearance: SelectionAppearance())
         )
 
         let dimmed = 255 * (1 - SelectionView.dimAlpha)
@@ -66,7 +67,8 @@ final class CaptureBackdropTests: XCTestCase {
         // A 2x screen: a 10-point window starting at 5 points covers 10..30.
         let backdrop = try XCTUnwrap(
             SelectionController.backdrop(
-                of: source, scale: 2, hovering: CGRect(x: 5, y: 5, width: 10, height: 10)
+                of: source, scale: 2, hovering: CGRect(x: 5, y: 5, width: 10, height: 10),
+                appearance: SelectionAppearance()
             )
         )
 
