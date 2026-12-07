@@ -10,7 +10,11 @@ no third-party dependencies, Apache-2.0-licensed. Three modules:
   links and support folder name, so a package that depends on
   `PanelumiCore` can supply its own. Unit-tested in `Tests/PanelumiKitTests`.
 - `PanelumiCore` — the AppKit/SwiftUI app code: menu, settings, screenshot
-  editor, permissions, as a library. Tested in `Tests/ScreenshotTests`.
+  editor, permissions, as a library. Tested in `Tests/ScreenshotTests`. The
+  public capture handoff is also checked from `Tests/HandoffContractTests`, an
+  ordinary client module that imports `PanelumiCore` without `@testable` and
+  builds fixtures through its public API, so a change that hides an initializer
+  or drops `Sendable` fails there.
 - `Panelumi` — the thin executable: calls `PanelumiLauncher.run()`.
 
 ## Build and test
