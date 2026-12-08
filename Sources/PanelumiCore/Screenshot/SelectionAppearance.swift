@@ -5,8 +5,8 @@ import AppKit
 /// The dim overlay stays black. Eyedropper hints and readouts, coordinate
 /// text, and swatch borders stay white for legibility and do not use the tint.
 /// Hosts should supply a light tint for contrast against the label and hint
-/// backgrounds. Pro's custom colors should use a black or white hairline to
-/// guarantee contrast.
+/// backgrounds. Custom colors from an embedding host should use a black or
+/// white hairline to guarantee contrast.
 public struct SelectionAppearance: Sendable {
     enum Part: CaseIterable {
         case takeoverOutline
