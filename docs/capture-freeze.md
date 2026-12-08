@@ -135,3 +135,6 @@ and no live frame after it.
 12. Drag a region, press Return, drag just inside its edge: the selection
     travels with the pointer and the shot is cut from where it lands. The
     middle of the selection still belongs to the tool.
+13. While a selection is dragged or resized, what shows inside it is the
+    frozen frame at the new rect, not the previous shot stretched to fit: park
+    it over text and the text stays the right width.

@@ -663,6 +663,10 @@ final class SelectionView: NSView {
     /// A frame taken before the overlay appeared, shown in place of the live
     /// desktop so a menu or tooltip opened during the countdown survives.
     private let frozenScreen: CGImage?
+    /// The composed image of a window pick and the rect it covers, kept so a
+    /// crop can be cut from it while the selection is dragged. Rebuilt by
+    /// `loadBase`; a region has none and uses `frozenScreen` instead.
+    private var composedBase: (image: CGImage, rect: CGRect)?
 
     var onCapture: ((CapturePayload, CaptureSession.Output) -> Void)?
     var onCancel: (() -> Void)?
@@ -1474,7 +1478,8 @@ final class SelectionView: NSView {
     /// being cut out of the display, so occluding windows and shadows differ.
     private func loadBase() {
         guard let selection else { return }
-        let global = selection.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
+        let requested = selection
+        let global = requested.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
         let targets = windowTargets
         baseTask?.cancel()
         windowCaptureFailed = false
@@ -1486,13 +1491,49 @@ final class SelectionView: NSView {
             } else {
                 // Never substitute pixels from a different window or the
                 // desktop when an explicitly selected window disappears.
-                image = await self.captureWindows(targets, selection, self.screen)
+                image = await self.captureWindows(targets, requested, self.screen)
             }
             guard !Task.isCancelled else { return }
             self.baseImage = image
+            self.composedBase = image.map { ($0, requested) }
             self.windowCaptureFailed = !targets.isEmpty && image == nil
             self.needsDisplay = true
         }
+    }
+
+    /// Follows the selection while it is dragged, so what shows under the
+    /// pointer is the picture that will be captured rather than the last one
+    /// stretched into the new rect. Nothing here reads the screen: a region is
+    /// cut from the frozen frame, a window pick from the image already
+    /// composed for it.
+    private func followSelection() {
+        guard let selection else { return }
+        if !windowTargets.isEmpty {
+            guard let composedBase,
+                  let cropped = Self.crop(composedBase.image, to: selection, in: composedBase.rect)
+            else { return }
+            baseImage = cropped
+        } else if let frozenScreen {
+            let global = selection.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
+            baseImage = ScreenCaptureService.crop(image: frozenScreen, to: global, screenFrame: screen.frame)
+        }
+    }
+
+    /// The part of `image` that covers `rect`, where the image is the whole of
+    /// `base`. Both rects use the view's own space; the crop is taken in the
+    /// image's top-left pixels.
+    static func crop(_ image: CGImage, to rect: CGRect, in base: CGRect) -> CGImage? {
+        guard base.width >= 1, base.height >= 1 else { return nil }
+        let scale = CGFloat(image.width) / base.width
+        let pixel = CGRect(
+            x: ((rect.minX - base.minX) * scale).rounded(),
+            y: ((base.maxY - rect.maxY) * scale).rounded(),
+            width: (rect.width * scale).rounded(),
+            height: (rect.height * scale).rounded()
+        )
+        let clipped = pixel.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard !clipped.isNull, clipped.width >= 1, clipped.height >= 1 else { return nil }
+        return image.cropping(to: clipped)
     }
 
     /// Samples the frozen base image, which is only the selected region and
@@ -1912,11 +1953,13 @@ final class SelectionView: NSView {
         case .moving(let start, let rect):
             let offset = CGPoint(x: point.x - start.x, y: point.y - start.y)
             selection = clamp(rect.offsetBy(dx: offset.x, dy: offset.y))
+            followSelection()
             layoutToolbar()
 
         case .resizing(let handle, let rect):
             selection = limitedToWindows(clamp(resized(rect, handle: handle, to: point)))
             updateImagePointSize()
+            followSelection()
             layoutToolbar()
 
         case .drawing:
