@@ -23,12 +23,15 @@ struct BuildInfo: Equatable {
         return "\(shortVersion) (\(buildVersion))"
     }
 
-    static var current: BuildInfo {
-        let info = Bundle.main.infoDictionary
-        return BuildInfo(
+    init(info: [String: Any]?) {
+        self.init(
             shortVersion: info?["CFBundleShortVersionString"] as? String ?? "dev",
             buildVersion: info?["CFBundleVersion"] as? String,
             edition: info?["PanelumiEdition"] as? String ?? ""
         )
+    }
+
+    static var current: BuildInfo {
+        BuildInfo(info: Bundle.main.infoDictionary)
     }
 }
