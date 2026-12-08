@@ -27,12 +27,12 @@ final class SettingsWindowHostTests: XCTestCase {
     }
 
     func testFirstOpenCreatesTheWindowOnTheRequestedPage() {
-        pages = [page("pro.x")]
-        let window = makeHost().prepareWindow(arguments: ["x", "--pane", "pro.x"])
+        pages = [page("acme.x")]
+        let window = makeHost().prepareWindow(arguments: ["x", "--pane", "acme.x"])
         XCTAssertEqual(window.title, "Panelumi")
         XCTAssertEqual(window.styleMask, [.titled, .closable, .miniaturizable])
         XCTAssertFalse(window.isReleasedWhenClosed)
-        XCTAssertEqual(requestedPages, [.injected("pro.x")])
+        XCTAssertEqual(requestedPages, [.injected("acme.x")])
     }
 
     func testSamePagesKeepTheWindowAndItsController() throws {

@@ -43,9 +43,9 @@ final class SettingsPageTests: XCTestCase {
     }
 
     func testPagesCarryTheirOwnTitleAndSymbol() {
-        let page = SettingsPage(id: "pro.x", title: "Pro X", symbolName: "star") { AnyView(EmptyView()) }
-        XCTAssertEqual(page.id, "pro.x")
-        XCTAssertEqual(page.title, "Pro X")
+        let page = SettingsPage(id: "acme.x", title: "Acme X", symbolName: "star") { AnyView(EmptyView()) }
+        XCTAssertEqual(page.id, "acme.x")
+        XCTAssertEqual(page.title, "Acme X")
         XCTAssertEqual(page.symbolName, "star")
     }
 
@@ -95,12 +95,12 @@ final class SettingsPageTests: XCTestCase {
     }
 
     func testInitialPageFollowsPaneArgument() {
-        let pages = [SettingsPage(id: "pro.x", title: "X", symbolName: "star") { AnyView(EmptyView()) }]
+        let pages = [SettingsPage(id: "acme.x", title: "X", symbolName: "star") { AnyView(EmptyView()) }]
         func initial(_ arguments: [String]) -> SettingsView.Page {
             SettingsWindowHost.initialPage(arguments: arguments, pages: pages)
         }
         XCTAssertEqual(initial(["x", "--pane", "screenshot"]), .builtin(.screenshot))
-        XCTAssertEqual(initial(["x", "--pane", "pro.x"]), .injected("pro.x"))
+        XCTAssertEqual(initial(["x", "--pane", "acme.x"]), .injected("acme.x"))
         XCTAssertEqual(initial(["x", "--pane", "nope"]), .builtin(.general))
         XCTAssertEqual(initial(["x", "--pane"]), .builtin(.general))
         XCTAssertEqual(initial(["x"]), .builtin(.general))
