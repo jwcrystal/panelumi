@@ -49,7 +49,7 @@ final class SelectionCropTests: XCTestCase {
     func testTheRightHalfIsTheRightHalf() throws {
         let image = try halves()
         let cropped = try XCTUnwrap(
-            SelectionView.crop(image, to: CGRect(x: 150, y: 200, width: 50, height: 50), in: base)
+            WindowStencil.crop(image, to: CGRect(x: 150, y: 200, width: 50, height: 50), within: base)
         )
 
         XCTAssertEqual(cropped.width, 100, "2× pixels for 50 points")
@@ -64,14 +64,14 @@ final class SelectionCropTests: XCTestCase {
         let image = try bands()
 
         let top = try XCTUnwrap(
-            SelectionView.crop(image, to: CGRect(x: 100, y: 225, width: 100, height: 25), in: base)
+            WindowStencil.crop(image, to: CGRect(x: 100, y: 225, width: 100, height: 25), within: base)
         )
         XCTAssertEqual(top.height, 50)
         let topColour = try XCTUnwrap(SelectionView.srgbPixel(of: top, column: 50, row: 10))
         XCTAssertGreaterThan(topColour.greenComponent, 0.9, "The selection's top edge takes the image's first rows")
 
         let bottom = try XCTUnwrap(
-            SelectionView.crop(image, to: CGRect(x: 100, y: 200, width: 100, height: 25), in: base)
+            WindowStencil.crop(image, to: CGRect(x: 100, y: 200, width: 100, height: 25), within: base)
         )
         let bottomColour = try XCTUnwrap(SelectionView.srgbPixel(of: bottom, column: 50, row: 10))
         XCTAssertGreaterThan(bottomColour.redComponent, 0.9, "And its bottom edge the last ones")
@@ -81,12 +81,12 @@ final class SelectionCropTests: XCTestCase {
     func testARectOutsideTheImageIsClippedToIt() throws {
         let image = try halves()
         let cropped = try XCTUnwrap(
-            SelectionView.crop(image, to: CGRect(x: 150, y: 200, width: 100, height: 50), in: base)
+            WindowStencil.crop(image, to: CGRect(x: 150, y: 200, width: 100, height: 50), within: base)
         )
         XCTAssertEqual(cropped.width, 100, "Only the half the image has")
 
         XCTAssertNil(
-            SelectionView.crop(image, to: CGRect(x: 400, y: 200, width: 50, height: 50), in: base),
+            WindowStencil.crop(image, to: CGRect(x: 400, y: 200, width: 50, height: 50), within: base),
             "Nothing under a rect the image does not reach"
         )
     }

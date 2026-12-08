@@ -193,6 +193,48 @@ enum WindowPick {
         }
         return uncovered
     }
+
+    /// Every window on screen, front to back, before the picker's own filters.
+    ///
+    /// Occlusion is decided from this list rather than from what can be picked:
+    /// a window too small to click, or one on a layer the picker leaves out,
+    /// still hides what is under it. The cursor is the one exception — it is
+    /// above everything, moves with the pointer, and draws no window at all.
+    static func stack(from list: [[String: Any]], excluding: Set<CGWindowID> = []) -> [PressWindow] {
+        list.compactMap { info in
+            guard let id = info[kCGWindowNumber as String] as? CGWindowID,
+                  !excluding.contains(id),
+                  let layer = info[kCGWindowLayer as String] as? Int,
+                  layer != Self.cursorLayer,
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dict),
+                  bounds.width >= 1, bounds.height >= 1
+            else { return nil }
+            return PressWindow(id: id, layer: layer, bounds: bounds)
+        }
+    }
+
+    static let cursorLayer = Int(CGWindowLevelForKey(.cursorWindow))
+
+    /// The stack with each window at the bounds it really covers: a panel's
+    /// trimmed content, the Dock's strip, a window the picker dropped at its
+    /// own frame. A window that was captured and found blank draws nothing, so
+    /// it hides nothing and leaves the list.
+    static func occlusionOrder(
+        stack: [PressWindow],
+        effective: [CGWindowID: CGRect],
+        empty: Set<CGWindowID>
+    ) -> [PressWindow] {
+        stack.compactMap { window in
+            guard !empty.contains(window.id) else { return nil }
+            return PressWindow(
+                id: window.id,
+                layer: window.layer,
+                bounds: effective[window.id] ?? window.bounds
+            )
+        }
+    }
 }
 
 /// Keeps the frozen frame's pixels inside the shape a window capture draws.
@@ -220,10 +262,30 @@ enum WindowStencil {
         let frame = CGRect(x: 0, y: 0, width: width, height: height)
         context.draw(frozen, in: frame)
         // The window's alpha decides which frozen pixels stay; its colour is
-        // the inactive one this replaces.
+        // the inactive one this replaces. Where the window is semi-transparent
+        // the frame already holds what was painted behind it, which is what was
+        // on screen, so only fully clear pixels drop out.
         context.setBlendMode(.destinationIn)
         context.draw(window, in: frame)
         return context.makeImage()
+    }
+
+    /// The part of `image` that covers `rect`, where the image is the whole of
+    /// `base`. Both rects use the view's own space; the crop is taken in the
+    /// image's top-left pixels. A rect reaching outside the image is clipped to
+    /// what the image has.
+    static func crop(_ image: CGImage, to rect: CGRect, within base: CGRect) -> CGImage? {
+        guard base.width >= 1, base.height >= 1 else { return nil }
+        let scale = CGFloat(image.width) / base.width
+        let pixel = CGRect(
+            x: ((rect.minX - base.minX) * scale).rounded(),
+            y: ((base.maxY - rect.maxY) * scale).rounded(),
+            width: (rect.width * scale).rounded(),
+            height: (rect.height * scale).rounded()
+        )
+        let clipped = pixel.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard !clipped.isNull, clipped.width >= 1, clipped.height >= 1 else { return nil }
+        return image.cropping(to: clipped)
     }
 }
 

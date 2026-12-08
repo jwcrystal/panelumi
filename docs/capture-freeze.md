@@ -69,7 +69,10 @@ and no live frame after it.
   traffic lights, a grey selected row — while the frame holds the instant the
   shortcut was pressed. The capture is still taken, for its alpha alone, so
   rounded corners and transparent parts keep the desktop behind them out of
-  the shot.
+  the shot. Whether something was over a window is read from the whole window
+  stack, not from what can be picked: a panel too small to click, or one on a
+  layer the picker leaves out, still hides what is under it, and a window that
+  captured as blank hides nothing.
 - **An occluded window is captured on its own** with
   `SCContentFilter(desktopIndependentWindow:)`. Cutting it from the frozen
   display would put the window above it into the shot, and composing several
@@ -90,7 +93,10 @@ and no live frame after it.
   it.
 - **Extension live captures** (`CaptureContext.captureLive`) are live by
   contract; a takeover that needs several frames of a changing screen keeps
-  getting them.
+  getting them. They need a rect that is a live region, so they start from a
+  region, or from a single ordinary window that had nothing over it — there the
+  rect is the window itself. A composite, a panel, a menu, the Dock and an
+  occluded window have no such region, and the toolbar keeps them disabled.
 - **The debug demos** (`--selection-demo`) keep the live desktop.
 
 ## Costs

@@ -90,6 +90,7 @@ final class SelectionController {
         initialSelection: CGRect? = nil,
         frozen: @escaping (NSScreen) -> CGImage? = { _ in nil },
         pressWindows: [PressWindow] = [],
+        uncoveredWindows: Set<CGWindowID> = [],
         finishOnSelect: CaptureSession.Output? = nil,
         captureLive: @escaping @MainActor (CGRect, NSScreen) async -> CGImage? = { _, _ in nil }
     ) {
@@ -118,7 +119,8 @@ final class SelectionController {
                 captureBase: captureBase,
                 frozenScreen: frozenScreen,
                 pressWindows: pressWindows,
-                appearance: appearance
+                appearance: appearance,
+                uncoveredWindows: uncoveredWindows
             )
             view.finishOnSelect = finishOnSelect
             view.onCapture = { [weak self] payload, output in
@@ -701,6 +703,9 @@ final class SelectionView: NSView {
     /// menu bar panel is gone from the live list by the time the overlay is up,
     /// so this is the only place it can still be picked.
     private let pressWindows: [PressWindow]
+    /// The windows nothing was drawn over at the press, from the coordinator:
+    /// a single one of them is a live region an extension can capture again.
+    private let uncoveredWindows: Set<CGWindowID>
     /// Windows picked with ⇧-click: composited together when editing starts.
     private var windowTargets: [CaptureWindowTarget] = []
     private var editing = false
@@ -736,7 +741,8 @@ final class SelectionView: NSView {
         captureBase: @escaping (CGRect, NSScreen) async -> CGImage?,
         frozenScreen: CGImage? = nil,
         pressWindows: [PressWindow] = [],
-        appearance: SelectionAppearance
+        appearance: SelectionAppearance,
+        uncoveredWindows: Set<CGWindowID> = []
     ) {
         self.screen = screen
         self.session = session
@@ -745,6 +751,7 @@ final class SelectionView: NSView {
         self.captureBase = captureBase
         self.frozenScreen = frozenScreen
         self.pressWindows = pressWindows
+        self.uncoveredWindows = uncoveredWindows
         super.init(frame: NSRect(origin: .zero, size: screen.frame.size))
         wantsLayer = true
     }
@@ -1439,7 +1446,7 @@ final class SelectionView: NSView {
         updateImagePointSize()
         session.extensionToolbarItems = CaptureSession.toolbarEntries(for: session.captureExtensions)
         session.captureHandoffButton = session.captureHandoffProvider?.button
-        session.captureActionsAllowed = windowTargets.isEmpty
+        session.captureActionsAllowed = extensionActionsAvailable
         session.onUndo = { [weak self] in self?.performHistory(.undo) }
         session.onRedo = { [weak self] in self?.performHistory(.redo) }
         session.onCopy = { [weak self] in self?.finish(.copy) }
@@ -1473,6 +1480,23 @@ final class SelectionView: NSView {
     /// Freeze the selected pixels so mosaic and blur can be shown for real.
     /// A window selection is composited from per-window captures instead of
     /// being cut out of the display, so occluding windows and shadows differ.
+    /// Whether an extension may run on this selection. Extension captures are
+    /// live by contract, so they need a rect that is a live region of the
+    /// screen: a region always is, and a window pick is only when it is one
+    /// ordinary window that had nothing drawn over it — then the rect is the
+    /// window itself. A composite has no live region of its own, and a panel,
+    /// menu or the Dock is not one either.
+    private var extensionActionsAvailable: Bool {
+        guard !windowTargets.isEmpty else { return true }
+        guard windowTargets.count == 1, let target = windowTargets.first,
+              uncoveredWindows.contains(target.id),
+              let window = pressWindows.first(where: { $0.id == target.id }),
+              !WindowPick.isFrozenOnly(layer: window.layer),
+              !WindowPick.isDock(layer: window.layer)
+        else { return false }
+        return true
+    }
+
     private func loadBase() {
         guard let selection else { return }
         let requested = selection
@@ -1494,6 +1518,9 @@ final class SelectionView: NSView {
             self.baseImage = image
             self.composedBase = image.map { ($0, requested) }
             self.windowCaptureFailed = !targets.isEmpty && image == nil
+            // The selection may have moved while this was being captured: the
+            // image has to be the one for the rect the user has now.
+            if self.selection != requested { self.followSelection() }
             self.needsDisplay = true
         }
     }
@@ -1507,30 +1534,13 @@ final class SelectionView: NSView {
         guard let selection else { return }
         if !windowTargets.isEmpty {
             guard let composedBase,
-                  let cropped = Self.crop(composedBase.image, to: selection, in: composedBase.rect)
+                  let cropped = WindowStencil.crop(composedBase.image, to: selection, within: composedBase.rect)
             else { return }
             baseImage = cropped
         } else if let frozenScreen {
             let global = selection.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
             baseImage = ScreenCaptureService.crop(image: frozenScreen, to: global, screenFrame: screen.frame)
         }
-    }
-
-    /// The part of `image` that covers `rect`, where the image is the whole of
-    /// `base`. Both rects use the view's own space; the crop is taken in the
-    /// image's top-left pixels.
-    static func crop(_ image: CGImage, to rect: CGRect, in base: CGRect) -> CGImage? {
-        guard base.width >= 1, base.height >= 1 else { return nil }
-        let scale = CGFloat(image.width) / base.width
-        let pixel = CGRect(
-            x: ((rect.minX - base.minX) * scale).rounded(),
-            y: ((base.maxY - rect.maxY) * scale).rounded(),
-            width: (rect.width * scale).rounded(),
-            height: (rect.height * scale).rounded()
-        )
-        let clipped = pixel.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        guard !clipped.isNull, clipped.width >= 1, clipped.height >= 1 else { return nil }
-        return image.cropping(to: clipped)
     }
 
     /// Samples the frozen base image, which is only the selected region and
@@ -1734,14 +1744,16 @@ final class SelectionView: NSView {
     }
 
     /// A toolbar entry picked by the user. Only a picked region can start an
-    /// action: window composites have no region of their own, and annotations
-    /// keep the toolbar inactive. The region is converted to global screen
-    /// coordinates because the handler sits above the per-screen overlay.
+    /// A toolbar entry picked by the user. Only a capture that is a live region
+    /// can start an action: a region, or a single window that had nothing over
+    /// it. Annotations keep the toolbar inactive. The region is converted to
+    /// global screen coordinates because the handler sits above the per-screen
+    /// overlay.
     func requestCaptureAction(_ extensionID: String, _ entryID: String) {
         guard editing, !isFinishing, !session.takeoverActive else { return }
         guard session.annotations.isEmpty else { return }
         guard let selection, selection.width >= 4, selection.height >= 4 else { return }
-        guard windowTargets.isEmpty else { return }
+        guard extensionActionsAvailable else { return }
         commitTextFieldIfNeeded()
         guard session.annotations.isEmpty else { return }
         let previousTool = session.tool
@@ -1949,12 +1961,13 @@ final class SelectionView: NSView {
 
         case .moving(let start, let rect):
             let offset = CGPoint(x: point.x - start.x, y: point.y - start.y)
-            selection = clamp(rect.offsetBy(dx: offset.x, dy: offset.y))
+            selection = moved(rect, by: offset)
             followSelection()
             layoutToolbar()
 
         case .resizing(let handle, let rect):
-            selection = limitedToWindows(clamp(resized(rect, handle: handle, to: point)))
+            let candidate = clamp(resized(rect, handle: handle, to: point))
+            selection = limitedToWindows(candidate, from: selection ?? candidate)
             updateImagePointSize()
             followSelection()
             layoutToolbar()
@@ -2560,15 +2573,24 @@ final class SelectionView: NSView {
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
+    /// Carries a selection without changing its size: a drag that runs into the
+    /// screen edge stops there instead of cropping the block.
+    private func moved(_ rect: CGRect, by offset: CGPoint) -> CGRect {
+        let x = min(max(rect.minX + offset.x, bounds.minX), bounds.maxX - rect.width)
+        let y = min(max(rect.minY + offset.y, bounds.minY), bounds.maxY - rect.height)
+        return clamp(CGRect(origin: CGPoint(x: x, y: y), size: rect.size))
+    }
+
     /// Keeps a window pick's crop inside the windows it was composed from:
-    /// there are no pixels beyond them. A pull that would leave nothing is
-    /// dropped rather than collapsing the selection.
-    private func limitedToWindows(_ rect: CGRect) -> CGRect {
+    /// there are no pixels beyond them. A pull that would leave nothing keeps
+    /// the last rect that was legal instead of escaping the union or
+    /// collapsing.
+    private func limitedToWindows(_ rect: CGRect, from previous: CGRect) -> CGRect {
         guard !windowTargets.isEmpty,
               let union = WindowComposer.canvas(for: windowTargets, screenBounds: bounds)
         else { return rect }
         let clipped = rect.intersection(union)
-        return clipped.isNull || clipped.width < 4 || clipped.height < 4 ? rect : clipped
+        return clipped.isNull || clipped.width < 4 || clipped.height < 4 ? previous : clipped
     }
 
     private func handleRects(for rect: CGRect) -> [Handle: CGRect] {
