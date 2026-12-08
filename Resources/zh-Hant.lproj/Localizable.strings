@@ -171,6 +171,9 @@
 "%d%%" = "%d%%";
 "Repository" = "原始碼";
 "Report an Issue" = "回報問題";
+"Core version %@" = "核心版本 %@";
+"Core source" = "核心原始碼";
+"Report a core issue" = "回報核心問題";
 "Drag to select · click a window · ⇧ click adds one · F full screen · R last region" = "拖曳選取 · 點選視窗 · ⇧ 點選加入視窗 · F 全螢幕 · R 上次區域";
 "%d windows · Return to edit · Esc clears" = "%d 個視窗 · Return 編輯 · Esc 清除";
 "The selected window could not be captured. Press Esc to try again." = "無法擷取選定的視窗，請按 Esc 後重新選取。";
