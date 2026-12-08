@@ -805,22 +805,11 @@ final class SelectionView: NSView {
         guard session.tool == .select else { return .region }
         if let hit = selectedAnnotationHandle(at: point) { return .annotationHandle(hit.handle) }
         if annotationIndex(at: point, in: selection) != nil { return .annotation }
-        // A window pick is composited from its windows, so there is no frame
-        // outside them to move onto.
-        if windowTargets.isEmpty, isMoveBand(point, in: selection) { return .regionMove }
+        // Dragging the body of a region carries it; everything on it — a
+        // handle, an annotation or its corner — has answered already. A window
+        // pick has no frame outside its windows to move onto, so it stays put.
+        if windowTargets.isEmpty { return .regionMove }
         return .region
-    }
-
-    /// How far inside the edge a drag carries the whole selection. The resize
-    /// handles sit on the edge itself and answer first.
-    private static let moveBandWidth: CGFloat = 6
-
-    private func isMoveBand(_ point: CGPoint, in selection: CGRect) -> Bool {
-        let band = min(Self.moveBandWidth, min(selection.width, selection.height) / 4)
-        return point.x - selection.minX <= band
-            || selection.maxX - point.x <= band
-            || point.y - selection.minY <= band
-            || selection.maxY - point.y <= band
     }
 
     private func cursor(for shape: PointerShape) -> NSCursor {
@@ -1477,9 +1466,6 @@ final class SelectionView: NSView {
         session.imagePointSize = selection?.size ?? .zero
     }
 
-    /// Freeze the selected pixels so mosaic and blur can be shown for real.
-    /// A window selection is composited from per-window captures instead of
-    /// being cut out of the display, so occluding windows and shadows differ.
     /// Whether an extension may run on this selection. Extension captures are
     /// live by contract, so they need a rect that is a live region of the
     /// screen: a region always is, and a window pick is only when it is one
@@ -1497,6 +1483,9 @@ final class SelectionView: NSView {
         return true
     }
 
+    /// Freeze the selected pixels so mosaic and blur can be shown for real.
+    /// A window selection is composited from per-window captures instead of
+    /// being cut out of the display, so occluding windows and shadows differ.
     private func loadBase() {
         guard let selection else { return }
         let requested = selection
@@ -1743,7 +1732,6 @@ final class SelectionView: NSView {
         layoutToolbar()
     }
 
-    /// A toolbar entry picked by the user. Only a picked region can start an
     /// A toolbar entry picked by the user. Only a capture that is a live region
     /// can start an action: a region, or a single window that had nothing over
     /// it. Annotations keep the toolbar inactive. The region is converted to
@@ -2061,7 +2049,14 @@ final class SelectionView: NSView {
             // show the old, larger one stretched until it lands.
             if windowTargets.isEmpty || composedBase == nil { loadBase() }
 
-        case .moving:
+        case .moving(let start, _):
+            // A press that never moved is a click on the body: it drops the
+            // mark that was selected, the way a click on empty space did before
+            // the body became a drag target.
+            if hypot(point.x - start.x, point.y - start.y) < 1 {
+                session.selectionIndex = nil
+                needsDisplay = true
+            }
             // The block was carried somewhere else: the pixels come from
             // there, not from where the drag started.
             if editing, windowTargets.isEmpty || composedBase == nil { loadBase() }
