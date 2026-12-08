@@ -99,6 +99,24 @@ final class WindowPickTests: XCTestCase {
         XCTAssertNil(WindowPick.window(at: CGPoint(x: 900, y: 900), in: snapshot))
     }
 
+    func testOnlyWindowsWithNothingOnTopKeepTheFramesPixels() {
+        let snapshot = [
+            PressWindow(id: 1, layer: 0, bounds: CGRect(x: 100, y: 100, width: 200, height: 200)),
+            PressWindow(id: 2, layer: 0, bounds: CGRect(x: 50, y: 50, width: 400, height: 400)),
+            PressWindow(id: 3, layer: 0, bounds: CGRect(x: 600, y: 50, width: 200, height: 200)),
+        ]
+        // 2 has 1 over it, so cutting it from the frame would carry 1's pixels.
+        XCTAssertEqual(WindowPick.uncovered(in: snapshot), [1, 3])
+    }
+
+    func testWindowsThatOnlyTouchAreBothUncovered() {
+        let snapshot = [
+            PressWindow(id: 1, layer: 0, bounds: CGRect(x: 0, y: 0, width: 100, height: 100)),
+            PressWindow(id: 2, layer: 0, bounds: CGRect(x: 100, y: 0, width: 100, height: 100)),
+        ]
+        XCTAssertEqual(WindowPick.uncovered(in: snapshot), [1, 2], "A shared edge is not a window on top")
+    }
+
     func testTheDockStripIsWhatTheScreenLosesToIt() {
         let frame = CGRect(x: 0, y: 0, width: 1512, height: 982)
 

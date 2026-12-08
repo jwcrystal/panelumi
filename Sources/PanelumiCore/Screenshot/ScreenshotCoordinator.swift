@@ -54,6 +54,11 @@ final class ScreenshotCoordinator {
     /// The Dock is one: its window is the whole display, the strip it draws is
     /// the pick.
     private var frameOnlyWindows: Set<CGWindowID> = []
+    /// Windows nothing was drawn over when the freeze was taken. Their pixels
+    /// come from the frozen frame, because a window captured after the overlay
+    /// took the keyboard draws its inactive state instead of the one on screen
+    /// when the shortcut was pressed.
+    private var uncoveredWindows: Set<CGWindowID> = []
     private let recognitionWindow = TextRecognitionWindowController()
 
     /// Creates the coordinator; extensions are offered to the capture toolbar.
@@ -322,6 +327,7 @@ final class ScreenshotCoordinator {
         guard requireScreenRecording() else { return }
 
         frozenScreens = frozen
+        uncoveredWindows = WindowPick.uncovered(in: pressWindows)
         selections.session.prepareForCapture()
 
         selections.begin(
@@ -334,6 +340,7 @@ final class ScreenshotCoordinator {
                 self?.frozenScreens.removeAll()
                 self?.frozenWindowImages.removeAll()
                 self?.frameOnlyWindows.removeAll()
+                self?.uncoveredWindows.removeAll()
             },
             captureBase: { [weak self] rect, screen in
                 await self?.captureRegion(rect, screen)
@@ -539,7 +546,17 @@ final class ScreenshotCoordinator {
                 let visible = target.rect.intersection(CGRect(origin: .zero, size: screen.frame.size))
                 shot = frozenPixels(of: visible, on: screen).map { ($0, visible) }
             } else if let image = await capturedImage(for: target.id) {
-                shot = (image, target.rect)
+                let visible = target.rect.intersection(CGRect(origin: .zero, size: screen.frame.size))
+                // Nothing was over this window at the press, so the frame has
+                // its pixels as they looked while it was still key; the capture
+                // is only kept for the window's shape.
+                if uncoveredWindows.contains(target.id),
+                   let frozen = frozenPixels(of: visible, on: screen),
+                   let stencilled = WindowStencil.pixels(of: frozen, shapedBy: image) {
+                    shot = (stencilled, visible)
+                } else {
+                    shot = (image, target.rect)
+                }
             } else {
                 // A panel that is not on a frozen layer but still closes the
                 // moment the overlay takes the keyboard: the press-time frame
@@ -595,6 +612,7 @@ final class ScreenshotCoordinator {
             frozenScreens.removeAll()
             frozenWindowImages.removeAll()
             frameOnlyWindows.removeAll()
+            uncoveredWindows.removeAll()
         }
         do {
             // The overlay already froze the region for live mosaic/blur; only

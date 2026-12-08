@@ -176,6 +176,55 @@ enum WindowPick {
     static func window(at point: CGPoint, in snapshot: [PressWindow]) -> PressWindow? {
         snapshot.first { $0.bounds.contains(point) }
     }
+
+    /// The windows nothing was drawn over at the press, front to back.
+    ///
+    /// Only these can be cut from the frozen frame: a window with another one
+    /// on top of it would put that window's pixels in the crop, so its own
+    /// capture is the only source left.
+    static func uncovered(in snapshot: [PressWindow]) -> Set<CGWindowID> {
+        var drawnOver: [CGRect] = []
+        var uncovered: Set<CGWindowID> = []
+        for window in snapshot {
+            if !drawnOver.contains(where: { $0.intersects(window.bounds) }) {
+                uncovered.insert(window.id)
+            }
+            drawnOver.append(window.bounds)
+        }
+        return uncovered
+    }
+}
+
+/// Keeps the frozen frame's pixels inside the shape a window capture draws.
+///
+/// A window captured once the overlay took the keyboard draws its inactive
+/// state — grey traffic lights, a grey selected row — while the frozen frame
+/// holds the instant the shortcut was pressed, when the window was still key.
+/// The capture is still needed for its alpha: a rounded corner or a
+/// transparent part must not bring the desktop behind the window into the shot.
+enum WindowStencil {
+    static func pixels(of frozen: CGImage, shapedBy window: CGImage) -> CGImage? {
+        let width = frozen.width
+        let height = frozen.height
+        guard width > 0, height > 0,
+              let context = CGContext(
+                data: nil,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
+
+        let frame = CGRect(x: 0, y: 0, width: width, height: height)
+        context.draw(frozen, in: frame)
+        // The window's alpha decides which frozen pixels stay; its colour is
+        // the inactive one this replaces.
+        context.setBlendMode(.destinationIn)
+        context.draw(window, in: frame)
+        return context.makeImage()
+    }
 }
 
 /// Composes one capture per window into a single image, keeping the windows at
