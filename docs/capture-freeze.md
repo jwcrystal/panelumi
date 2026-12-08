@@ -63,13 +63,19 @@ and no live frame after it.
   every pickable window is listed once at the press and asked first; a window
   that appeared after that still comes from the live list. The list covers the
   windows on layers 0–8, the Dock and layers 25–1000, minus the menu bar.
-- **Window clicks are still captured per window** with
-  `SCContentFilter(desktopIndependentWindow:)`. Cutting a window out of the
-  frozen display would put occluding windows and their shadows into the shot,
-  and composing several windows needs each window's own image. A window that
-  moved between the press and the click is captured at its click-time state;
-  one that closed has its pixels cut from the frozen frame, at the rect it was
-  picked at.
+- **Window clicks take the frozen frame where nothing was over the window.**
+  The overlay activates the app, which takes key away from the window being
+  picked, so a capture taken at the click draws its inactive state — grey
+  traffic lights, a grey selected row — while the frame holds the instant the
+  shortcut was pressed. The capture is still taken, for its alpha alone, so
+  rounded corners and transparent parts keep the desktop behind them out of
+  the shot.
+- **An occluded window is captured on its own** with
+  `SCContentFilter(desktopIndependentWindow:)`. Cutting it from the frozen
+  display would put the window above it into the shot, and composing several
+  windows needs each window's own image. A window that moved between the press
+  and the click is captured at its click-time state; one that closed has its
+  pixels cut from the frozen frame, at the rect it was picked at.
 - **Status items and menus are captured at the press.** They are gone by the
   click, so each is captured window by window at the press and cropped to the
   part that is actually drawn: a panel like Control Center lives in a window far
@@ -120,3 +126,7 @@ and no live frame after it.
    menu; picking the menu itself gives the menu. The same for a status item
    popover (pointer inside the popover, not on its icon), for a menu bar panel
    such as Stats' CPU module, and for the Dock.
+10. Pick the frontmost window: the result keeps the colours it had at the press
+    — coloured traffic lights, a blue selected row — not the grey inactive
+    state the overlay's activation leaves it in. Pick a window that has another
+    one on top of it: the shot has no trace of the window above.
