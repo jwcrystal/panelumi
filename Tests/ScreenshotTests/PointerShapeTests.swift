@@ -39,13 +39,45 @@ final class PointerShapeTests: XCTestCase {
     }
 
     @MainActor
+    func testTheInsideCarriesTheWholeRegion() {
+        let (view, session, window) = makeView()
+        defer { window.close() }
+        session.tool = .select
+
+        // Inside the edge, clear of the resize handles that sit on it.
+        XCTAssertEqual(
+            view.pointerShape(at: CGPoint(x: region.midX, y: region.midY)),
+            .regionMove,
+            "The body of a region is a drag target"
+        )
+        XCTAssertEqual(
+            view.pointerShape(at: CGPoint(x: region.minX + 3, y: region.minY + 40)),
+            .regionMove
+        )
+    }
+
+    @MainActor
+    func testADrawingToolDrawsInsteadOfMoving() {
+        let (view, session, window) = makeView()
+        defer { window.close() }
+        session.tool = .pen
+
+        XCTAssertEqual(
+            view.pointerShape(at: CGPoint(x: region.midX, y: region.midY)),
+            .region,
+            "A drawing tool draws on the region instead of moving it"
+        )
+    }
+
+    @MainActor
     func testTheRegionIsTheToolTargetAndOutsideIsNothing() {
         let (view, session, window) = makeView()
         defer { window.close() }
         let inside = CGPoint(x: region.midX, y: region.midY)
 
         session.tool = .select
-        XCTAssertEqual(view.pointerShape(at: inside), .region)
+        XCTAssertEqual(view.pointerShape(at: inside), .regionMove,
+                       "with no tool picked the body of the region is a drag target")
 
         session.tool = .pen
         XCTAssertEqual(view.pointerShape(at: inside), .region,

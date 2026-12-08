@@ -54,6 +54,17 @@ final class ScreenshotCoordinator {
     /// The Dock is one: its window is the whole display, the strip it draws is
     /// the pick.
     private var frameOnlyWindows: Set<CGWindowID> = []
+    /// Windows nothing was drawn over when the freeze was taken. Their pixels
+    /// come from the frozen frame, because a window captured after the overlay
+    /// took the keyboard draws its inactive state instead of the one on screen
+    /// when the shortcut was pressed.
+    private var uncoveredWindows: Set<CGWindowID> = []
+    /// Windows that were captured at the press and drew nothing. They hide
+    /// nothing either, so they stay out of the occlusion order.
+    private var emptyWindows: Set<CGWindowID> = []
+    /// What each captured window really draws, by id. A panel's frame can be
+    /// far larger than its content, and the occlusion order needs the content.
+    private var trimmedBounds: [CGWindowID: CGRect] = [:]
     private let recognitionWindow = TextRecognitionWindowController()
 
     /// Creates the coordinator; extensions are offered to the capture toolbar.
@@ -296,15 +307,20 @@ final class ScreenshotCoordinator {
         pendingFreeze = Task { [weak self] in
             guard let self else { return }
             // Before anything activates, while a menu or a panel is still up.
-            let candidates = self.windowSnapshot()
+            let snapshot = self.windowSnapshot()
             let frozen = await self.captureEveryScreen()
-            let windows = await self.capturedWindows(from: candidates)
+            let windows = await self.capturedWindows(from: snapshot.candidates)
             guard !Task.isCancelled else { return }
             self.pendingFreeze = nil
             self.start(
                 initialSelection: initialSelection,
                 frozen: frozen,
                 pressWindows: windows,
+                occluders: WindowPick.occlusionOrder(
+                    stack: snapshot.stack,
+                    effective: self.trimmedBounds,
+                    empty: self.emptyWindows
+                ),
                 finishOnSelect: finishOnSelect
             )
         }
@@ -314,6 +330,7 @@ final class ScreenshotCoordinator {
         initialSelection: CGRect?,
         frozen: [CGDirectDisplayID: CGImage] = [:],
         pressWindows: [PressWindow] = [],
+        occluders: [PressWindow] = [],
         finishOnSelect: CaptureSession.Output? = nil
     ) {
         guard !selections.isActive else { return }
@@ -322,6 +339,9 @@ final class ScreenshotCoordinator {
         guard requireScreenRecording() else { return }
 
         frozenScreens = frozen
+        emptyWindows.removeAll()
+        trimmedBounds.removeAll()
+        uncoveredWindows = WindowPick.uncovered(in: occluders.isEmpty ? pressWindows : occluders)
         selections.session.prepareForCapture()
 
         selections.begin(
@@ -334,6 +354,9 @@ final class ScreenshotCoordinator {
                 self?.frozenScreens.removeAll()
                 self?.frozenWindowImages.removeAll()
                 self?.frameOnlyWindows.removeAll()
+                self?.uncoveredWindows.removeAll()
+                self?.emptyWindows.removeAll()
+                self?.trimmedBounds.removeAll()
             },
             captureBase: { [weak self] rect, screen in
                 await self?.captureRegion(rect, screen)
@@ -352,6 +375,7 @@ final class ScreenshotCoordinator {
                 return self.frozenScreens[id]
             },
             pressWindows: pressWindows,
+            uncoveredWindows: uncoveredWindows,
             finishOnSelect: finishOnSelect,
             captureLive: { [weak self] rect, screen in
                 await self?.captureLiveRegion(rect, screen)
@@ -388,7 +412,7 @@ final class ScreenshotCoordinator {
     /// The menu, popover and status item windows on screen right now, as ids
     /// and frames. Taken at the press: activating the app is what dismisses
     /// them, so a list read after that has nothing left to answer with.
-    private func windowSnapshot() -> [PressWindow] {
+    private func windowSnapshot() -> (candidates: [PressWindow], stack: [PressWindow]) {
         let list = CGWindowListCopyWindowInfo(
             [.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID
@@ -398,12 +422,16 @@ final class ScreenshotCoordinator {
         let dockID = dockInfo?[kCGWindowNumber as String] as? CGWindowID
         var excluded = SelectionController.overlayWindowIDs
         if let dockID { excluded.insert(dockID) }
-        var snapshot = WindowPick.pressSnapshot(from: list, excluding: excluded)
+        var candidates = WindowPick.pressSnapshot(from: list, excluding: excluded)
+        var stack = WindowPick.stack(from: list, excluding: SelectionController.overlayWindowIDs)
         if let dock = Self.dockPick(from: dockInfo) {
             frameOnlyWindows.insert(dock.id)
-            snapshot.append(dock)
+            candidates.append(dock)
+            // The Dock's window is the whole display; the strip is what it
+            // draws, so that is what it hides.
+            stack = WindowPick.replacingDock(in: stack, with: dock)
         }
-        return snapshot
+        return (candidates, stack)
     }
 
     /// The Dock as a pick, in the list's own top-left space. Its window covers
@@ -448,9 +476,15 @@ final class ScreenshotCoordinator {
                 captured.append(candidate)
                 continue
             }
-            guard let trimmed = WindowTrim.content(of: image, in: candidate.bounds),
-                  trimmed.rect.width >= 8, trimmed.rect.height >= 8
-            else { continue }
+            guard let trimmed = WindowTrim.content(of: image, in: candidate.bounds) else {
+                // Nothing drawn: it hides nothing either.
+                emptyWindows.insert(candidate.id)
+                continue
+            }
+            trimmedBounds[candidate.id] = trimmed.rect
+            // A sliver is not something a user aims at, but it still hides
+            // what is under it.
+            guard trimmed.rect.width >= 8, trimmed.rect.height >= 8 else { continue }
             frozenWindowImages[candidate.id] = trimmed.image
             captured.append(
                 PressWindow(id: candidate.id, layer: candidate.layer, bounds: trimmed.rect)
@@ -539,7 +573,23 @@ final class ScreenshotCoordinator {
                 let visible = target.rect.intersection(CGRect(origin: .zero, size: screen.frame.size))
                 shot = frozenPixels(of: visible, on: screen).map { ($0, visible) }
             } else if let image = await capturedImage(for: target.id) {
-                shot = (image, target.rect)
+                let visible = target.rect.intersection(CGRect(origin: .zero, size: screen.frame.size))
+                // Nothing was over this window at the press, so the frame has
+                // its pixels as they looked while it was still key; the capture
+                // is only kept for the window's shape. A window hanging off the
+                // display is cropped before it becomes the stencil, or the mask
+                // would be scaled into the smaller frozen crop.
+                let shape = visible == target.rect
+                    ? image
+                    : WindowStencil.crop(image, to: visible, within: target.rect)
+                if uncoveredWindows.contains(target.id),
+                   let shape,
+                   let frozen = frozenPixels(of: visible, on: screen),
+                   let stencilled = WindowStencil.pixels(of: frozen, shapedBy: shape) {
+                    shot = (stencilled, visible)
+                } else {
+                    shot = (image, target.rect)
+                }
             } else {
                 // A panel that is not on a frozen layer but still closes the
                 // moment the overlay takes the keyboard: the press-time frame
@@ -595,6 +645,9 @@ final class ScreenshotCoordinator {
             frozenScreens.removeAll()
             frozenWindowImages.removeAll()
             frameOnlyWindows.removeAll()
+            uncoveredWindows.removeAll()
+            emptyWindows.removeAll()
+            trimmedBounds.removeAll()
         }
         do {
             // The overlay already froze the region for live mosaic/blur; only

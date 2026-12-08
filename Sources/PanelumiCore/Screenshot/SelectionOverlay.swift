@@ -90,6 +90,7 @@ final class SelectionController {
         initialSelection: CGRect? = nil,
         frozen: @escaping (NSScreen) -> CGImage? = { _ in nil },
         pressWindows: [PressWindow] = [],
+        uncoveredWindows: Set<CGWindowID> = [],
         finishOnSelect: CaptureSession.Output? = nil,
         captureLive: @escaping @MainActor (CGRect, NSScreen) async -> CGImage? = { _, _ in nil }
     ) {
@@ -118,7 +119,8 @@ final class SelectionController {
                 captureBase: captureBase,
                 frozenScreen: frozenScreen,
                 pressWindows: pressWindows,
-                appearance: appearance
+                appearance: appearance,
+                uncoveredWindows: uncoveredWindows
             )
             view.finishOnSelect = finishOnSelect
             view.onCapture = { [weak self] payload, output in
@@ -663,6 +665,10 @@ final class SelectionView: NSView {
     /// A frame taken before the overlay appeared, shown in place of the live
     /// desktop so a menu or tooltip opened during the countdown survives.
     private let frozenScreen: CGImage?
+    /// The composed image of a window pick and the rect it covers, kept so a
+    /// crop can be cut from it while the selection is dragged. Rebuilt by
+    /// `loadBase`; a region has none and uses `frozenScreen` instead.
+    private var composedBase: (image: CGImage, rect: CGRect)?
 
     var onCapture: ((CapturePayload, CaptureSession.Output) -> Void)?
     var onCancel: (() -> Void)?
@@ -697,6 +703,9 @@ final class SelectionView: NSView {
     /// menu bar panel is gone from the live list by the time the overlay is up,
     /// so this is the only place it can still be picked.
     private let pressWindows: [PressWindow]
+    /// The windows nothing was drawn over at the press, from the coordinator:
+    /// a single one of them is a live region an extension can capture again.
+    private let uncoveredWindows: Set<CGWindowID>
     /// Windows picked with ⇧-click: composited together when editing starts.
     private var windowTargets: [CaptureWindowTarget] = []
     private var editing = false
@@ -732,7 +741,8 @@ final class SelectionView: NSView {
         captureBase: @escaping (CGRect, NSScreen) async -> CGImage?,
         frozenScreen: CGImage? = nil,
         pressWindows: [PressWindow] = [],
-        appearance: SelectionAppearance
+        appearance: SelectionAppearance,
+        uncoveredWindows: Set<CGWindowID> = []
     ) {
         self.screen = screen
         self.session = session
@@ -741,6 +751,7 @@ final class SelectionView: NSView {
         self.captureBase = captureBase
         self.frozenScreen = frozenScreen
         self.pressWindows = pressWindows
+        self.uncoveredWindows = uncoveredWindows
         super.init(frame: NSRect(origin: .zero, size: screen.frame.size))
         wantsLayer = true
     }
@@ -779,18 +790,25 @@ final class SelectionView: NSView {
         case annotationHandle(Handle)
         case annotation
         case region
+        case regionMove
         case nothing
     }
 
     func pointerShape(at point: CGPoint) -> PointerShape {
         // The eyedropper owns the click wherever it lands.
         if session.isPickingColor { return .nothing }
-        if let handle = regionHandle(at: point) { return .regionHandle(handle) }
+        if let handle = regionHandle(at: point), windowTargets.isEmpty || editing {
+            return .regionHandle(handle)
+        }
         guard let selection, selection.contains(point) else { return .nothing }
         if !editing { return .region }
         guard session.tool == .select else { return .region }
         if let hit = selectedAnnotationHandle(at: point) { return .annotationHandle(hit.handle) }
         if annotationIndex(at: point, in: selection) != nil { return .annotation }
+        // Dragging the body of a region carries it; everything on it — a
+        // handle, an annotation or its corner — has answered already. A window
+        // pick has no frame outside its windows to move onto, so it stays put.
+        if windowTargets.isEmpty { return .regionMove }
         return .region
     }
 
@@ -798,11 +816,12 @@ final class SelectionView: NSView {
         switch shape {
         case .regionHandle(let handle), .annotationHandle(let handle):
             return resizeCursor(for: handle)
-        case .annotation:
+        case .annotation, .regionMove:
             return .openHand
         case .region:
             // Before editing the frame is dragged as a whole; after it, the
-            // region itself only resizes, so only the tool has something to do.
+            // region itself only resizes and moves by its edge, so the inside
+            // belongs to the tool.
             if !editing { return .openHand }
             return session.tool == .select ? .arrow : cursor(for: session.tool)
         case .nothing:
@@ -1003,24 +1022,21 @@ final class SelectionView: NSView {
         }
 
         if editing {
-            let resizing: Bool = {
-                if case .resizing = interaction { return true }
-                return false
-            }()
-
-            if !resizing {
-                if let baseImage {
-                    NSImage(cgImage: baseImage, size: selection.size).draw(in: selection)
-                }
-                drawAnnotations(in: selection)
-                if let options = session.watermarkOptions, !session.watermarkHidden {
-                    AnnotationRenderer.drawWatermark(options, in: selection)
-                }
-                drawAnnotationSelection(in: selection)
-                drawTextBubble(in: selection)
+            // The base follows the selection while it is dragged, so it is the
+            // right picture at every step, crops and composites alike.
+            if let baseImage {
+                NSImage(cgImage: baseImage, size: selection.size).draw(in: selection)
             }
+            drawAnnotations(in: selection)
+            if let options = session.watermarkOptions, !session.watermarkHidden {
+                AnnotationRenderer.drawWatermark(options, in: selection)
+            }
+            drawAnnotationSelection(in: selection)
+            drawTextBubble(in: selection)
 
-            if windowTargets.isEmpty { drawHandles(for: selection) }
+            // A window pick can be cropped: its edges pull in to the windows
+            // it was composed from, never past them.
+            drawHandles(for: selection)
             let stroke = NSBezierPath(rect: selection)
             stroke.lineWidth = 1
             selectionAppearance.color(for: .editorOutline).setStroke()
@@ -1419,7 +1435,7 @@ final class SelectionView: NSView {
         updateImagePointSize()
         session.extensionToolbarItems = CaptureSession.toolbarEntries(for: session.captureExtensions)
         session.captureHandoffButton = session.captureHandoffProvider?.button
-        session.captureActionsAllowed = windowTargets.isEmpty
+        session.captureActionsAllowed = extensionActionsAvailable
         session.onUndo = { [weak self] in self?.performHistory(.undo) }
         session.onRedo = { [weak self] in self?.performHistory(.redo) }
         session.onCopy = { [weak self] in self?.finish(.copy) }
@@ -1450,13 +1466,37 @@ final class SelectionView: NSView {
         session.imagePointSize = selection?.size ?? .zero
     }
 
+    /// Whether an extension may run on this selection. Extension captures are
+    /// live by contract, so they need a rect that is a live region of the
+    /// screen: a region always is, and a window pick is only when it is one
+    /// ordinary window that had nothing drawn over it — then the rect is the
+    /// window itself. A composite has no live region of its own, and a panel,
+    /// menu or the Dock is not one either.
+    private var extensionActionsAvailable: Bool {
+        guard !windowTargets.isEmpty else { return true }
+        guard windowTargets.count == 1, let target = windowTargets.first,
+              uncoveredWindows.contains(target.id),
+              let window = pressWindows.first(where: { $0.id == target.id }),
+              !WindowPick.isFrozenOnly(layer: window.layer),
+              !WindowPick.isDock(layer: window.layer)
+        else { return false }
+        return true
+    }
+
     /// Freeze the selected pixels so mosaic and blur can be shown for real.
     /// A window selection is composited from per-window captures instead of
     /// being cut out of the display, so occluding windows and shadows differ.
     private func loadBase() {
         guard let selection else { return }
-        let global = selection.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
+        let requested = selection
         let targets = windowTargets
+        // A window pick is composed for its whole union once, so a crop that is
+        // pulled back out still has pixels to show; the image on screen is then
+        // a crop of that.
+        let canvas = targets.isEmpty
+            ? requested
+            : WindowComposer.canvas(for: targets, screenBounds: bounds) ?? requested
+        let global = requested.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
         baseTask?.cancel()
         windowCaptureFailed = false
         baseTask = Task { [weak self] in
@@ -1467,12 +1507,44 @@ final class SelectionView: NSView {
             } else {
                 // Never substitute pixels from a different window or the
                 // desktop when an explicitly selected window disappears.
-                image = await self.captureWindows(targets, selection, self.screen)
+                image = await self.captureWindows(targets, canvas, self.screen)
             }
             guard !Task.isCancelled else { return }
-            self.baseImage = image
+            self.composedBase = image.map { ($0, canvas) }
+            if targets.isEmpty {
+                self.baseImage = image
+            } else if let image {
+                // The composed image already is the shot when the crop is the
+                // whole window; only a smaller selection cuts from it.
+                self.baseImage = self.selection.map {
+                    $0 == canvas ? image : WindowStencil.crop(image, to: $0, within: canvas) ?? image
+                } ?? image
+            } else {
+                self.baseImage = nil
+            }
             self.windowCaptureFailed = !targets.isEmpty && image == nil
+            // The selection may have moved while this was being captured: the
+            // image has to be the one for the rect the user has now.
+            if self.selection != requested { self.followSelection() }
             self.needsDisplay = true
+        }
+    }
+
+    /// Follows the selection while it is dragged, so what shows under the
+    /// pointer is the picture that will be captured rather than the last one
+    /// stretched into the new rect. Nothing here reads the screen: a region is
+    /// cut from the frozen frame, a window pick from the image already
+    /// composed for it.
+    private func followSelection() {
+        guard let selection else { return }
+        if !windowTargets.isEmpty {
+            guard let composedBase,
+                  let cropped = WindowStencil.crop(composedBase.image, to: selection, within: composedBase.rect)
+            else { return }
+            baseImage = cropped
+        } else if let frozenScreen {
+            let global = selection.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
+            baseImage = ScreenCaptureService.crop(image: frozenScreen, to: global, screenFrame: screen.frame)
         }
     }
 
@@ -1676,15 +1748,16 @@ final class SelectionView: NSView {
         layoutToolbar()
     }
 
-    /// A toolbar entry picked by the user. Only a picked region can start an
-    /// action: window composites have no region of their own, and annotations
-    /// keep the toolbar inactive. The region is converted to global screen
-    /// coordinates because the handler sits above the per-screen overlay.
+    /// A toolbar entry picked by the user. Only a capture that is a live region
+    /// can start an action: a region, or a single window that had nothing over
+    /// it. Annotations keep the toolbar inactive. The region is converted to
+    /// global screen coordinates because the handler sits above the per-screen
+    /// overlay.
     func requestCaptureAction(_ extensionID: String, _ entryID: String) {
         guard editing, !isFinishing, !session.takeoverActive else { return }
         guard session.annotations.isEmpty else { return }
         guard let selection, selection.width >= 4, selection.height >= 4 else { return }
-        guard windowTargets.isEmpty else { return }
+        guard extensionActionsAvailable else { return }
         commitTextFieldIfNeeded()
         guard session.annotations.isEmpty else { return }
         let previousTool = session.tool
@@ -1819,8 +1892,13 @@ final class SelectionView: NSView {
 
         if editing {
             session.showsWatermarkBar = false
-            if windowTargets.isEmpty, let selection, let handle = handle(at: point, in: selection) {
+            if let selection, let handle = handle(at: point, in: selection) {
                 interaction = .resizing(handle: handle, rect: selection)
+                return
+            }
+            if let selection, pointerShape(at: point) == .regionMove {
+                interaction = .moving(start: point, rect: selection)
+                NSCursor.closedHand.set()
                 return
             }
             if let selection, selection.contains(point) {
@@ -1887,12 +1965,15 @@ final class SelectionView: NSView {
 
         case .moving(let start, let rect):
             let offset = CGPoint(x: point.x - start.x, y: point.y - start.y)
-            selection = clamp(rect.offsetBy(dx: offset.x, dy: offset.y))
+            selection = moved(rect, by: offset)
+            followSelection()
             layoutToolbar()
 
         case .resizing(let handle, let rect):
-            selection = clamp(resized(rect, handle: handle, to: point))
+            let candidate = clamp(resized(rect, handle: handle, to: point))
+            selection = limitedToWindows(candidate, from: selection ?? candidate)
             updateImagePointSize()
+            followSelection()
             layoutToolbar()
 
         case .drawing:
@@ -1979,7 +2060,22 @@ final class SelectionView: NSView {
             session.endInteractiveChange()
 
         case .resizing:
-            loadBase()
+            // A window pick is already composed and the crop comes from that
+            // image, so composing again would only draw the same pixels and
+            // show the old, larger one stretched until it lands.
+            if windowTargets.isEmpty || composedBase == nil { loadBase() }
+
+        case .moving(let start, _):
+            // A press that never moved is a click on the body: it drops the
+            // mark that was selected, the way a click on empty space did before
+            // the body became a drag target.
+            if hypot(point.x - start.x, point.y - start.y) < 1 {
+                session.selectionIndex = nil
+                needsDisplay = true
+            }
+            // The block was carried somewhere else: the pixels come from
+            // there, not from where the drag started.
+            if editing, windowTargets.isEmpty || composedBase == nil { loadBase() }
 
         default:
             break
@@ -2488,6 +2584,26 @@ final class SelectionView: NSView {
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
+    /// Carries a selection without changing its size: a drag that runs into the
+    /// screen edge stops there instead of cropping the block.
+    private func moved(_ rect: CGRect, by offset: CGPoint) -> CGRect {
+        let x = min(max(rect.minX + offset.x, bounds.minX), bounds.maxX - rect.width)
+        let y = min(max(rect.minY + offset.y, bounds.minY), bounds.maxY - rect.height)
+        return clamp(CGRect(origin: CGPoint(x: x, y: y), size: rect.size))
+    }
+
+    /// Keeps a window pick's crop inside the windows it was composed from:
+    /// there are no pixels beyond them. A pull that would leave nothing keeps
+    /// the last rect that was legal instead of escaping the union or
+    /// collapsing.
+    private func limitedToWindows(_ rect: CGRect, from previous: CGRect) -> CGRect {
+        guard !windowTargets.isEmpty,
+              let union = WindowComposer.canvas(for: windowTargets, screenBounds: bounds)
+        else { return rect }
+        let clipped = rect.intersection(union)
+        return clipped.isNull || clipped.width < 4 || clipped.height < 4 ? previous : clipped
+    }
+
     private func handleRects(for rect: CGRect) -> [Handle: CGRect] {
         let size: CGFloat = 9
         func box(_ x: CGFloat, _ y: CGFloat) -> CGRect {
@@ -2508,7 +2624,7 @@ final class SelectionView: NSView {
     /// The region's resize handles: absent while a window set is being picked,
     /// whose canvas is not resizable.
     private func regionHandle(at point: CGPoint) -> Handle? {
-        guard let selection, windowTargets.isEmpty else { return nil }
+        guard let selection else { return nil }
         return handle(at: point, in: selection)
     }
 

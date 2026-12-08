@@ -99,6 +99,78 @@ final class WindowPickTests: XCTestCase {
         XCTAssertNil(WindowPick.window(at: CGPoint(x: 900, y: 900), in: snapshot))
     }
 
+    func testOnlyWindowsWithNothingOnTopKeepTheFramesPixels() {
+        let snapshot = [
+            PressWindow(id: 1, layer: 0, bounds: CGRect(x: 100, y: 100, width: 200, height: 200)),
+            PressWindow(id: 2, layer: 0, bounds: CGRect(x: 50, y: 50, width: 400, height: 400)),
+            PressWindow(id: 3, layer: 0, bounds: CGRect(x: 600, y: 50, width: 200, height: 200)),
+        ]
+        // 2 has 1 over it, so cutting it from the frame would carry 1's pixels.
+        XCTAssertEqual(WindowPick.uncovered(in: snapshot), [1, 3])
+    }
+
+    func testTheStackKeepsWindowsThePickerLeavesOut() {
+        let list = [
+            Self.window(1, layer: 0, bounds: CGRect(x: 10, y: 10, width: 20, height: 20)),
+            Self.window(2, layer: 0, bounds: CGRect(x: 0, y: 0, width: 400, height: 300)),
+            Self.window(3, layer: Int(CGWindowLevelForKey(.cursorWindow)),
+                        bounds: CGRect(x: 0, y: 0, width: 30, height: 30)),
+            Self.window(4, layer: 0, bounds: CGRect(x: 0, y: 0, width: 400, height: 300), alpha: 0),
+        ]
+        XCTAssertEqual(
+            WindowPick.stack(from: list).map(\.id), [1, 2],
+            "A window too small to pick still hides what is under it; the cursor hides nothing"
+        )
+        XCTAssertEqual(WindowPick.pressSnapshot(from: list).map(\.id), [2],
+                       "And it is still not a pick itself")
+    }
+
+    func testTheOcclusionOrderUsesWhatAWindowReallyCovers() {
+        let dock = PressWindow(id: 1, layer: 20, bounds: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let window = PressWindow(id: 2, layer: 0, bounds: CGRect(x: 100, y: 100, width: 200, height: 200))
+        let strip = CGRect(x: 0, y: 0, width: 800, height: 60)
+
+        let order = WindowPick.occlusionOrder(stack: [dock, window], effective: [1: strip], empty: [])
+        XCTAssertEqual(order.first?.bounds.height, 60, "The Dock covers its strip, not the display")
+        XCTAssertEqual(WindowPick.uncovered(in: order), [1, 2])
+
+        let blank = WindowPick.occlusionOrder(stack: [dock, window], effective: [1: strip], empty: [1])
+        XCTAssertEqual(blank.map(\.id), [2], "A window that draws nothing hides nothing")
+    }
+
+    func testTheDockKeepsItsPlaceInTheStack() {
+        let dockRaw = PressWindow(id: 3, layer: 20, bounds: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let stack = [
+            dockRaw,
+            PressWindow(id: 7, layer: 0, bounds: CGRect(x: 0, y: 0, width: 200, height: 200)),
+            PressWindow(id: 8, layer: 0, bounds: CGRect(x: 400, y: 100, width: 200, height: 200)),
+        ]
+        let strip = PressWindow(id: 3, layer: 20, bounds: CGRect(x: 0, y: 0, width: 800, height: 60))
+
+        let replaced = WindowPick.replacingDock(in: stack, with: strip)
+        XCTAssertEqual(replaced.map(\.id), [3, 7, 8], "The Dock keeps its place rather than moving to the end")
+        XCTAssertEqual(
+            WindowPick.uncovered(in: replaced), [3, 8],
+            "7 sits under the strip, 8 does not — dropping the Dock would have kept 7"
+        )
+    }
+
+    func testASmallWindowOnTopKeepsTheWindowBelowOutOfTheFreeze() {
+        let order = [
+            PressWindow(id: 1, layer: 0, bounds: CGRect(x: 100, y: 100, width: 20, height: 20)),
+            PressWindow(id: 2, layer: 0, bounds: CGRect(x: 0, y: 0, width: 400, height: 300)),
+        ]
+        XCTAssertEqual(WindowPick.uncovered(in: order), [1])
+    }
+
+    func testWindowsThatOnlyTouchAreBothUncovered() {
+        let snapshot = [
+            PressWindow(id: 1, layer: 0, bounds: CGRect(x: 0, y: 0, width: 100, height: 100)),
+            PressWindow(id: 2, layer: 0, bounds: CGRect(x: 100, y: 0, width: 100, height: 100)),
+        ]
+        XCTAssertEqual(WindowPick.uncovered(in: snapshot), [1, 2], "A shared edge is not a window on top")
+    }
+
     func testTheDockStripIsWhatTheScreenLosesToIt() {
         let frame = CGRect(x: 0, y: 0, width: 1512, height: 982)
 

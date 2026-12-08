@@ -34,6 +34,70 @@ final class WindowTrimTests: XCTestCase {
         XCTAssertEqual(trimmed.rect.height, 40, accuracy: 0.01)
     }
 
+    func testAFaintRimIsNotContent() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 40,
+            height: 30,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(NSColor.black.withAlphaComponent(2.0 / 255.0).cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: 40, height: 30))
+        let image = try XCTUnwrap(context.makeImage())
+
+        XCTAssertNil(
+            WindowTrim.content(of: image, in: CGRect(x: 0, y: 0, width: 40, height: 30)),
+            "The near-zero rim a screen capture leaves around an edge is not content"
+        )
+    }
+
+    func testHalfTransparentContentKeepsItsOwnBox() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 40,
+            height: 30,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.clear(CGRect(x: 0, y: 0, width: 40, height: 30))
+        context.setFillColor(NSColor.white.withAlphaComponent(0.5).cgColor)
+        context.fill(CGRect(x: 10, y: 10, width: 20, height: 10))
+        let image = try XCTUnwrap(context.makeImage())
+
+        let trimmed = try XCTUnwrap(
+            WindowTrim.content(of: image, in: CGRect(x: 0, y: 0, width: 40, height: 30))
+        )
+        XCTAssertEqual(trimmed.image.width, 20, "Half-transparent pixels still draw")
+        XCTAssertEqual(trimmed.image.height, 10)
+    }
+
+    func testAnOpaqueBlackWindowIsNotEmpty() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 60,
+            height: 40,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(NSColor.black.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: 60, height: 40))
+        let image = try XCTUnwrap(context.makeImage())
+
+        let trimmed = try XCTUnwrap(
+            WindowTrim.content(of: image, in: CGRect(x: 0, y: 0, width: 60, height: 40)),
+            "An opaque black window draws all of itself; luminance used to read it as empty"
+        )
+        XCTAssertEqual(trimmed.image.width, 60)
+        XCTAssertEqual(trimmed.image.height, 40)
+    }
+
     func testAWindowWithoutAlphaKeepsItsWholeFrame() throws {
         let context = try XCTUnwrap(CGContext(
             data: nil,
