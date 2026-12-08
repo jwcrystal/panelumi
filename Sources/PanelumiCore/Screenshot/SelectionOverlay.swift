@@ -1143,10 +1143,11 @@ final class SelectionView: NSView {
         }
     }
 
-    /// Where the size pill goes. The editor keeps it above the region while the
-    /// toolbar is not there, and otherwise inside the region's top edge: the
-    /// toolbar takes the room below the region first and the room above it
-    /// second, so the inside top is the one place the two never meet.
+    /// Where the size pill goes. The selection phase takes the first of its
+    /// spots that is on screen: above the region, below it, then inside its
+    /// bottom-left corner. The editor tries the same spots and skips any a
+    /// visible toolbar covers, so the pill stays where the selection phase put
+    /// it until the toolbar gets in the way.
     private enum LabelPlacement {
         case outsideRegion
         case editor
@@ -1172,6 +1173,7 @@ final class SelectionView: NSView {
         // A narrow region against the right edge would otherwise push the pill
         // past the screen.
         let x = max(bounds.minX + 4, min(rect.minX, bounds.maxX - box.width - 4))
+        let rightX = max(bounds.minX + 4, min(rect.maxX - box.width - 8, bounds.maxX - box.width - 4))
 
         let origin: NSPoint
         switch placement {
@@ -1185,12 +1187,25 @@ final class SelectionView: NSView {
             }
             origin = above
         case .editor:
-            let toolbarAbove = toolbarHost.map { !$0.isHidden && $0.frame.minY >= rect.maxY } ?? false
-            var above = NSPoint(x: x, y: rect.maxY + 8)
-            if toolbarAbove || above.y + box.height > bounds.maxY {
-                above.y = max(bounds.minY + 4, rect.maxY - box.height - 8)
-            }
-            origin = above
+            // The selection phase's spots in its order, then one more. A
+            // toolbar that is inside the region hugs its bottom edge, so one
+            // wide enough to reach the bottom-left corner pushes the pill on
+            // to the top-right; the top-left is never used, because a window
+            // keeps its buttons there.
+            let spots = [
+                NSRect(x: x, y: rect.maxY + 8, width: box.width, height: box.height),
+                NSRect(x: x, y: rect.minY - box.height - 8, width: box.width, height: box.height),
+                NSRect(x: x, y: rect.minY + 8, width: box.width, height: box.height),
+                NSRect(
+                    x: rightX,
+                    y: max(bounds.minY + 4, min(rect.maxY - box.height - 8, bounds.maxY - box.height - 4)),
+                    width: box.width, height: box.height
+                ),
+            ]
+            let toolbar = toolbarHost.flatMap { $0.isHidden ? nil : $0.frame }
+            origin = spots.first { spot in
+                bounds.contains(spot) && !(toolbar?.intersects(spot) ?? false)
+            }?.origin ?? spots[3].origin
         }
 
         return SizeLabel(string: string, padding: padding, frame: CGRect(origin: origin, size: box))

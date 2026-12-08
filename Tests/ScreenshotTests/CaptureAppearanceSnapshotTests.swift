@@ -111,18 +111,69 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
     }
 
     @MainActor
-    func testEditorSizeLabelStaysClearOfAToolbarAboveTheRegion() throws {
+    func testEditorSizeLabelFallsInsideTheBottomLeftCornerLikeTheSelectionPhase() throws {
         let view = try makeView()
         // Against the bottom of the screen the region leaves no room below, so
-        // `toolbarOrigin` moves the toolbar above it.
+        // `toolbarOrigin` moves the toolbar above it, and the pill has no side
+        // of its own.
         let region = CGRect(x: 100, y: 8, width: 220, height: 80)
         view.presetSelection(region)
         let toolbar = try XCTUnwrap(view.toolbarHost).frame
         XCTAssertGreaterThanOrEqual(toolbar.minY, region.maxY, "the toolbar moved above the region")
 
-        let insideTop = CGRect(x: region.minX, y: region.maxY - 34, width: 160, height: 28)
-        XCTAssertFalse(toolbar.intersects(insideTop), "the size label keeps off the toolbar")
-        try assertPixels(in: view, area: insideTop, for: .sizeLabel)
+        let frame = view.sizeLabelFrameForDebug(in: region, editor: true)
+        XCTAssertEqual(frame.minX, region.minX, accuracy: 0.5, "in the bottom-left corner")
+        XCTAssertEqual(frame.minY, region.minY + 8, accuracy: 0.5)
+        XCTAssertLessThanOrEqual(frame.maxY, region.maxY, "inside the region")
+        XCTAssertFalse(toolbar.intersects(frame), "the size label keeps off the toolbar")
+        try assertPixels(in: view, area: frame, for: .sizeLabel)
+    }
+
+    @MainActor
+    func testEditorSizeLabelSitsBelowTheRegionWhenTheToolbarIsAbove() throws {
+        let view = try makeView()
+        // Too little room below for the toolbar, enough for the pill.
+        let region = CGRect(x: 100, y: 40, width: 220, height: 80)
+        view.presetSelection(region)
+        let toolbar = try XCTUnwrap(view.toolbarHost).frame
+        XCTAssertGreaterThanOrEqual(toolbar.minY, region.maxY, "the toolbar moved above the region")
+
+        let frame = view.sizeLabelFrameForDebug(in: region, editor: true)
+        XCTAssertLessThanOrEqual(frame.maxY, region.minY, "the pill is below the region")
+        XCTAssertGreaterThanOrEqual(frame.minY, view.bounds.minY, "and on screen")
+        try assertPixels(in: view, area: frame, for: .sizeLabel)
+    }
+
+    @MainActor
+    func testEditorSizeLabelTakesTheTopRightWhenAToolbarInsideReachesTheBottomLeft() throws {
+        let view = try makeView()
+        let region = view.bounds
+        view.presetSelection(region)
+        let toolbar = try XCTUnwrap(view.toolbarHost).frame
+        XCTAssertGreaterThanOrEqual(toolbar.minY, region.minY, "the toolbar is inside the region")
+        XCTAssertLessThanOrEqual(toolbar.maxY, region.maxY)
+        XCTAssertLessThan(toolbar.minX, region.minX + 90, "and reaches the bottom-left corner")
+
+        let frame = view.sizeLabelFrameForDebug(in: region, editor: true)
+        XCTAssertGreaterThanOrEqual(frame.minY, toolbar.maxY, "the pill is above the toolbar")
+        XCTAssertEqual(frame.maxX, region.maxX - 8, accuracy: 0.5, "in the right corner")
+        XCTAssertGreaterThan(frame.minX, region.midX, "never over a window's top-left buttons")
+        try assertPixels(in: view, area: frame, for: .sizeLabel)
+    }
+
+    @MainActor
+    func testEditorSizeLabelKeepsTheSelectionPhaseSpotBesideACentredToolbar() throws {
+        let view = try makeView(size: NSSize(width: 900, height: 280))
+        let region = view.bounds
+        view.presetSelection(region)
+        let toolbar = try XCTUnwrap(view.toolbarHost).frame
+        XCTAssertGreaterThan(toolbar.minX, region.minX + 90, "the toolbar is centred and leaves the corner free")
+
+        let frame = view.sizeLabelFrameForDebug(in: region, editor: true)
+        XCTAssertEqual(frame, view.sizeLabelFrameForDebug(in: region, editor: false),
+                       "the pill does not move when the editor opens")
+        XCTAssertFalse(toolbar.intersects(frame))
+        try assertPixels(in: view, area: frame, for: .sizeLabel)
     }
 
     @MainActor
@@ -244,7 +295,9 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
     }
 
     @MainActor
-    private func makeView(windows: [CGRect] = [], haloTint: NSColor? = nil) throws -> SelectionView {
+    private func makeView(
+        windows: [CGRect] = [], haloTint: NSColor? = nil, size: NSSize = NSSize(width: 680, height: 280)
+    ) throws -> SelectionView {
         _ = NSApplication.shared
         guard let screen = NSScreen.screens.first else { throw XCTSkip("Needs a screen for the selection view") }
         let primaryHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
@@ -262,7 +315,7 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
             screen: screen, session: CaptureSession(), captureBase: { _, _ in nil },
             pressWindows: pressWindows, appearance: SelectionAppearance(tint: .purple, partTints: tints)
         )
-        view.setFrameSize(NSSize(width: 680, height: 280))
+        view.setFrameSize(size)
         return view
     }
 
