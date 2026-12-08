@@ -86,6 +86,11 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
 
         view.mouseUp(with: try mouse(.leftMouseUp, at: corner))
         XCTAssertTrue(view.isEditing)
+
+        // The editor keeps the size readout too, above the region while the
+        // toolbar is not there.
+        try assertPixels(in: view, area: CGRect(x: region.minX, y: region.maxY + 9, width: 160, height: 26),
+                         for: .sizeLabel)
         view.session.tool = .select
         view.session.annotations = [
             Annotation(
@@ -103,6 +108,41 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
         view.isTakeoverOwner = true
         view.session.takeoverActive = true
         try assertPixels(in: view, area: outline, for: .takeoverOutline, opacity: 0.9)
+    }
+
+    @MainActor
+    func testEditorSizeLabelStaysClearOfAToolbarAboveTheRegion() throws {
+        let view = try makeView()
+        // Against the bottom of the screen the region leaves no room below, so
+        // `toolbarOrigin` moves the toolbar above it.
+        let region = CGRect(x: 100, y: 8, width: 220, height: 80)
+        view.presetSelection(region)
+        let toolbar = try XCTUnwrap(view.toolbarHost).frame
+        XCTAssertGreaterThanOrEqual(toolbar.minY, region.maxY, "the toolbar moved above the region")
+
+        let insideTop = CGRect(x: region.minX, y: region.maxY - 34, width: 160, height: 28)
+        XCTAssertFalse(toolbar.intersects(insideTop), "the size label keeps off the toolbar")
+        try assertPixels(in: view, area: insideTop, for: .sizeLabel)
+    }
+
+    @MainActor
+    func testSizeLabelStaysOnScreenAtTheRightEdge() throws {
+        let view = try makeView()
+        // A narrow strip against the right edge: starting at the region's left
+        // edge, the pill would run off the screen.
+        let strip = CGRect(x: 632, y: 40, width: 36, height: 200)
+        view.mouseDown(with: try mouse(.leftMouseDown, at: strip.origin))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: strip.maxX, y: strip.maxY)))
+        XCTAssertEqual(view.selection, strip)
+
+        let selecting = view.sizeLabelFrameForDebug(in: strip, editor: false)
+        XCTAssertTrue(view.bounds.contains(selecting), "the size label stays inside the screen")
+        try assertPixels(in: view, area: selecting, for: .sizeLabel)
+
+        view.presetSelection(strip)
+        XCTAssertTrue(view.isEditing)
+        let editing = view.sizeLabelFrameForDebug(in: strip, editor: true)
+        XCTAssertTrue(view.bounds.contains(editing), "the editor's size label stays inside the screen")
     }
 
     @MainActor

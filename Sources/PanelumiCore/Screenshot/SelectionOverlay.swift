@@ -1041,6 +1041,7 @@ final class SelectionView: NSView {
             stroke.lineWidth = 1
             selectionAppearance.color(for: .editorOutline).setStroke()
             stroke.stroke()
+            drawLabel(sizeText(for: selection), in: selection, placement: .editor)
             if windowCaptureFailed {
                 drawHint(t("The selected window could not be captured. Press Esc to try again."))
             }
@@ -1059,7 +1060,7 @@ final class SelectionView: NSView {
             }
 
             if windowTargets.isEmpty { drawHandles(for: selection) }
-            drawLabel(sizeText(for: selection), above: selection)
+            drawLabel(sizeText(for: selection), in: selection)
 
             if windowTargets.isEmpty {
                 drawHint(t("Enter or drag to edit · R reuses the last region · Esc cancels"))
@@ -1142,7 +1143,24 @@ final class SelectionView: NSView {
         }
     }
 
-    private func drawLabel(_ text: String, above rect: CGRect) {
+    /// Where the size pill goes. The editor keeps it above the region while the
+    /// toolbar is not there, and otherwise inside the region's top edge: the
+    /// toolbar takes the room below the region first and the room above it
+    /// second, so the inside top is the one place the two never meet.
+    private enum LabelPlacement {
+        case outsideRegion
+        case editor
+    }
+
+    /// The size pill: its text, its padding and the frame it fills. Shared with
+    /// the test hook so the drawn pill and the asserted one cannot drift.
+    private struct SizeLabel {
+        let string: NSAttributedString
+        let padding: NSSize
+        let frame: CGRect
+    }
+
+    private func sizeLabel(_ text: String, in rect: CGRect, placement: LabelPlacement) -> SizeLabel {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
             .foregroundColor: selectionAppearance.color(for: .sizeLabel),
@@ -1150,24 +1168,46 @@ final class SelectionView: NSView {
         let string = NSAttributedString(string: text, attributes: attributes)
         let size = string.size()
         let padding = NSSize(width: 7, height: 3)
+        let box = NSSize(width: size.width + padding.width * 2, height: size.height + padding.height * 2)
+        // A narrow region against the right edge would otherwise push the pill
+        // past the screen.
+        let x = max(bounds.minX + 4, min(rect.minX, bounds.maxX - box.width - 4))
 
-        var origin = NSPoint(x: rect.minX, y: rect.maxY + 8)
-        if origin.y + size.height + padding.height * 2 > bounds.maxY {
-            origin.y = rect.minY - size.height - padding.height * 2 - 8
-        }
-        if origin.y < bounds.minY {
-            origin.y = rect.minY + 8
+        let origin: NSPoint
+        switch placement {
+        case .outsideRegion:
+            var above = NSPoint(x: x, y: rect.maxY + 8)
+            if above.y + box.height > bounds.maxY {
+                above.y = rect.minY - box.height - 8
+            }
+            if above.y < bounds.minY {
+                above.y = rect.minY + 8
+            }
+            origin = above
+        case .editor:
+            let toolbarAbove = toolbarHost.map { !$0.isHidden && $0.frame.minY >= rect.maxY } ?? false
+            var above = NSPoint(x: x, y: rect.maxY + 8)
+            if toolbarAbove || above.y + box.height > bounds.maxY {
+                above.y = max(bounds.minY + 4, rect.maxY - box.height - 8)
+            }
+            origin = above
         }
 
-        let background = NSRect(
-            x: origin.x,
-            y: origin.y,
-            width: size.width + padding.width * 2,
-            height: size.height + padding.height * 2
-        )
+        return SizeLabel(string: string, padding: padding, frame: CGRect(origin: origin, size: box))
+    }
+
+    private func drawLabel(_ text: String, in rect: CGRect, placement: LabelPlacement = .outsideRegion) {
+        let label = sizeLabel(text, in: rect, placement: placement)
         NSColor.black.withAlphaComponent(0.7).setFill()
-        NSBezierPath(roundedRect: background, xRadius: 5, yRadius: 5).fill()
-        string.draw(at: NSPoint(x: origin.x + padding.width, y: origin.y + padding.height))
+        NSBezierPath(roundedRect: label.frame, xRadius: 5, yRadius: 5).fill()
+        label.string.draw(at: NSPoint(
+            x: label.frame.minX + label.padding.width,
+            y: label.frame.minY + label.padding.height
+        ))
+    }
+
+    func sizeLabelFrameForDebug(in rect: CGRect, editor: Bool) -> CGRect {
+        sizeLabel(sizeText(for: rect), in: rect, placement: editor ? .editor : .outsideRegion).frame
     }
 
     private func drawHint(_ text: String) {
