@@ -130,3 +130,8 @@ and no live frame after it.
     — coloured traffic lights, a blue selected row — not the grey inactive
     state the overlay's activation leaves it in. Pick a window that has another
     one on top of it: the shot has no trace of the window above.
+11. Pick a window, press Return: the eight handles appear and a pull inward
+    crops the shot. A pull outward stops at the window's own edge.
+12. Drag a region, press Return, drag just inside its edge: the selection
+    travels with the pointer and the shot is cut from where it lands. The
+    middle of the selection still belongs to the tool.

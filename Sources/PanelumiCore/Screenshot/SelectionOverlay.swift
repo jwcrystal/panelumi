@@ -779,6 +779,7 @@ final class SelectionView: NSView {
         case annotationHandle(Handle)
         case annotation
         case region
+        case regionMove
         case nothing
     }
 
@@ -791,18 +792,34 @@ final class SelectionView: NSView {
         guard session.tool == .select else { return .region }
         if let hit = selectedAnnotationHandle(at: point) { return .annotationHandle(hit.handle) }
         if annotationIndex(at: point, in: selection) != nil { return .annotation }
+        // A window pick is composited from its windows, so there is no frame
+        // outside them to move onto.
+        if windowTargets.isEmpty, isMoveBand(point, in: selection) { return .regionMove }
         return .region
+    }
+
+    /// How far inside the edge a drag carries the whole selection. The resize
+    /// handles sit on the edge itself and answer first.
+    private static let moveBandWidth: CGFloat = 6
+
+    private func isMoveBand(_ point: CGPoint, in selection: CGRect) -> Bool {
+        let band = min(Self.moveBandWidth, min(selection.width, selection.height) / 4)
+        return point.x - selection.minX <= band
+            || selection.maxX - point.x <= band
+            || point.y - selection.minY <= band
+            || selection.maxY - point.y <= band
     }
 
     private func cursor(for shape: PointerShape) -> NSCursor {
         switch shape {
         case .regionHandle(let handle), .annotationHandle(let handle):
             return resizeCursor(for: handle)
-        case .annotation:
+        case .annotation, .regionMove:
             return .openHand
         case .region:
             // Before editing the frame is dragged as a whole; after it, the
-            // region itself only resizes, so only the tool has something to do.
+            // region itself only resizes and moves by its edge, so the inside
+            // belongs to the tool.
             if !editing { return .openHand }
             return session.tool == .select ? .arrow : cursor(for: session.tool)
         case .nothing:
@@ -1020,7 +1037,9 @@ final class SelectionView: NSView {
                 drawTextBubble(in: selection)
             }
 
-            if windowTargets.isEmpty { drawHandles(for: selection) }
+            // A window pick can be cropped: its edges pull in to the windows
+            // it was composed from, never past them.
+            drawHandles(for: selection)
             let stroke = NSBezierPath(rect: selection)
             stroke.lineWidth = 1
             selectionAppearance.color(for: .editorOutline).setStroke()
@@ -1819,8 +1838,13 @@ final class SelectionView: NSView {
 
         if editing {
             session.showsWatermarkBar = false
-            if windowTargets.isEmpty, let selection, let handle = handle(at: point, in: selection) {
+            if let selection, let handle = handle(at: point, in: selection) {
                 interaction = .resizing(handle: handle, rect: selection)
+                return
+            }
+            if let selection, pointerShape(at: point) == .regionMove {
+                interaction = .moving(start: point, rect: selection)
+                NSCursor.closedHand.set()
                 return
             }
             if let selection, selection.contains(point) {
@@ -1891,7 +1915,7 @@ final class SelectionView: NSView {
             layoutToolbar()
 
         case .resizing(let handle, let rect):
-            selection = clamp(resized(rect, handle: handle, to: point))
+            selection = limitedToWindows(clamp(resized(rect, handle: handle, to: point)))
             updateImagePointSize()
             layoutToolbar()
 
@@ -1980,6 +2004,11 @@ final class SelectionView: NSView {
 
         case .resizing:
             loadBase()
+
+        case .moving:
+            // The block was carried somewhere else: the pixels come from
+            // there, not from where the drag started.
+            if editing { loadBase() }
 
         default:
             break
@@ -2486,6 +2515,17 @@ final class SelectionView: NSView {
         let minX = snap(clipped.minX), minY = snap(clipped.minY)
         let maxX = snap(clipped.maxX), maxY = snap(clipped.maxY)
         return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+    }
+
+    /// Keeps a window pick's crop inside the windows it was composed from:
+    /// there are no pixels beyond them. A pull that would leave nothing is
+    /// dropped rather than collapsing the selection.
+    private func limitedToWindows(_ rect: CGRect) -> CGRect {
+        guard !windowTargets.isEmpty,
+              let union = WindowComposer.canvas(for: windowTargets, screenBounds: bounds)
+        else { return rect }
+        let clipped = rect.intersection(union)
+        return clipped.isNull || clipped.width < 4 || clipped.height < 4 ? rect : clipped
     }
 
     private func handleRects(for rect: CGRect) -> [Handle: CGRect] {

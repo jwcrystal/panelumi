@@ -39,6 +39,41 @@ final class PointerShapeTests: XCTestCase {
     }
 
     @MainActor
+    func testTheEdgeBandCarriesTheWholeRegion() {
+        let (view, session, window) = makeView()
+        defer { window.close() }
+        session.tool = .select
+
+        // Inside the edge, clear of the resize handles that sit on it.
+        XCTAssertEqual(
+            view.pointerShape(at: CGPoint(x: region.minX + 3, y: region.minY + 40)),
+            .regionMove
+        )
+        XCTAssertEqual(
+            view.pointerShape(at: CGPoint(x: region.midX + 40, y: region.maxY - 3)),
+            .regionMove
+        )
+        XCTAssertEqual(
+            view.pointerShape(at: CGPoint(x: region.midX, y: region.midY)),
+            .region,
+            "The middle still belongs to the tool"
+        )
+    }
+
+    @MainActor
+    func testADrawingToolKeepsTheEdgeBand() {
+        let (view, session, window) = makeView()
+        defer { window.close() }
+        session.tool = .pen
+
+        XCTAssertEqual(
+            view.pointerShape(at: CGPoint(x: region.minX + 3, y: region.minY + 40)),
+            .region,
+            "A drawing tool draws at the edge too"
+        )
+    }
+
+    @MainActor
     func testTheRegionIsTheToolTargetAndOutsideIsNothing() {
         let (view, session, window) = makeView()
         defer { window.close() }
