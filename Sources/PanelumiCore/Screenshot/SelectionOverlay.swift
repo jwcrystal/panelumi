@@ -1152,7 +1152,15 @@ final class SelectionView: NSView {
         case editor
     }
 
-    private func drawLabel(_ text: String, in rect: CGRect, placement: LabelPlacement = .outsideRegion) {
+    /// The size pill: its text, its padding and the frame it fills. Shared with
+    /// the test hook so the drawn pill and the asserted one cannot drift.
+    private struct SizeLabel {
+        let string: NSAttributedString
+        let padding: NSSize
+        let frame: CGRect
+    }
+
+    private func sizeLabel(_ text: String, in rect: CGRect, placement: LabelPlacement) -> SizeLabel {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
             .foregroundColor: selectionAppearance.color(for: .sizeLabel),
@@ -1161,11 +1169,14 @@ final class SelectionView: NSView {
         let size = string.size()
         let padding = NSSize(width: 7, height: 3)
         let box = NSSize(width: size.width + padding.width * 2, height: size.height + padding.height * 2)
+        // A narrow region against the right edge would otherwise push the pill
+        // past the screen.
+        let x = max(bounds.minX + 4, min(rect.minX, bounds.maxX - box.width - 4))
 
         let origin: NSPoint
         switch placement {
         case .outsideRegion:
-            var above = NSPoint(x: rect.minX, y: rect.maxY + 8)
+            var above = NSPoint(x: x, y: rect.maxY + 8)
             if above.y + box.height > bounds.maxY {
                 above.y = rect.minY - box.height - 8
             }
@@ -1175,17 +1186,28 @@ final class SelectionView: NSView {
             origin = above
         case .editor:
             let toolbarAbove = toolbarHost.map { !$0.isHidden && $0.frame.minY >= rect.maxY } ?? false
-            var above = NSPoint(x: rect.minX, y: rect.maxY + 8)
+            var above = NSPoint(x: x, y: rect.maxY + 8)
             if toolbarAbove || above.y + box.height > bounds.maxY {
                 above.y = max(bounds.minY + 4, rect.maxY - box.height - 8)
             }
             origin = above
         }
 
-        let background = NSRect(origin: origin, size: box)
+        return SizeLabel(string: string, padding: padding, frame: CGRect(origin: origin, size: box))
+    }
+
+    private func drawLabel(_ text: String, in rect: CGRect, placement: LabelPlacement = .outsideRegion) {
+        let label = sizeLabel(text, in: rect, placement: placement)
         NSColor.black.withAlphaComponent(0.7).setFill()
-        NSBezierPath(roundedRect: background, xRadius: 5, yRadius: 5).fill()
-        string.draw(at: NSPoint(x: origin.x + padding.width, y: origin.y + padding.height))
+        NSBezierPath(roundedRect: label.frame, xRadius: 5, yRadius: 5).fill()
+        label.string.draw(at: NSPoint(
+            x: label.frame.minX + label.padding.width,
+            y: label.frame.minY + label.padding.height
+        ))
+    }
+
+    func sizeLabelFrameForDebug(in rect: CGRect, editor: Bool) -> CGRect {
+        sizeLabel(sizeText(for: rect), in: rect, placement: editor ? .editor : .outsideRegion).frame
     }
 
     private func drawHint(_ text: String) {

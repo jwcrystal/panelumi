@@ -126,6 +126,26 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
     }
 
     @MainActor
+    func testSizeLabelStaysOnScreenAtTheRightEdge() throws {
+        let view = try makeView()
+        // A narrow strip against the right edge: starting at the region's left
+        // edge, the pill would run off the screen.
+        let strip = CGRect(x: 632, y: 40, width: 36, height: 200)
+        view.mouseDown(with: try mouse(.leftMouseDown, at: strip.origin))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: strip.maxX, y: strip.maxY)))
+        XCTAssertEqual(view.selection, strip)
+
+        let selecting = view.sizeLabelFrameForDebug(in: strip, editor: false)
+        XCTAssertTrue(view.bounds.contains(selecting), "the size label stays inside the screen")
+        try assertPixels(in: view, area: selecting, for: .sizeLabel)
+
+        view.presetSelection(strip)
+        XCTAssertTrue(view.isEditing)
+        let editing = view.sizeLabelFrameForDebug(in: strip, editor: true)
+        XCTAssertTrue(view.bounds.contains(editing), "the editor's size label stays inside the screen")
+    }
+
+    @MainActor
     func testHoverAndAddedWindowHaveDistinctOutlines() throws {
         let added = CGRect(x: 100, y: 100, width: 120, height: 85)
         let hovered = CGRect(x: 300, y: 100, width: 120, height: 85)
