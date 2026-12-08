@@ -64,13 +64,16 @@ enum WindowTrim {
                 width: width,
                 height: height,
                 bitsPerComponent: 8,
-                bytesPerRow: width,
-                space: CGColorSpaceCreateDeviceGray(),
-                bitmapInfo: CGImageAlphaInfo.none.rawValue
+                bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
               ) else { return nil }
 
-        // Drawing over black leaves transparent pixels at zero and everything
-        // else at its own luminance, so the box is where anything is drawn.
+        // The alpha channel, not the luminance: an opaque black window draws
+        // everything and used to come back empty, which dropped it from both
+        // the picks and the occlusion order. Drawing onto a cleared buffer
+        // leaves the source's own alpha in the fourth byte.
+        context.clear(CGRect(x: 0, y: 0, width: width, height: height))
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         guard let data = context.data else { return nil }
         let row = context.bytesPerRow
@@ -79,7 +82,7 @@ enum WindowTrim {
         var minX = width, minY = height, maxX = -1, maxY = -1
         for y in 0..<height {
             let start = y * row
-            for x in 0..<width where pixels[start + x] > 8 {
+            for x in 0..<width where pixels[start + x * 4 + 3] > 8 {
                 if x < minX { minX = x }
                 if x > maxX { maxX = x }
                 if y < minY { minY = y }

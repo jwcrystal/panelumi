@@ -1489,8 +1489,14 @@ final class SelectionView: NSView {
     private func loadBase() {
         guard let selection else { return }
         let requested = selection
-        let global = requested.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
         let targets = windowTargets
+        // A window pick is composed for its whole union once, so a crop that is
+        // pulled back out still has pixels to show; the image on screen is then
+        // a crop of that.
+        let canvas = targets.isEmpty
+            ? requested
+            : WindowComposer.canvas(for: targets, screenBounds: bounds) ?? requested
+        let global = requested.offsetBy(dx: screen.frame.minX, dy: screen.frame.minY)
         baseTask?.cancel()
         windowCaptureFailed = false
         baseTask = Task { [weak self] in
@@ -1501,11 +1507,21 @@ final class SelectionView: NSView {
             } else {
                 // Never substitute pixels from a different window or the
                 // desktop when an explicitly selected window disappears.
-                image = await self.captureWindows(targets, requested, self.screen)
+                image = await self.captureWindows(targets, canvas, self.screen)
             }
             guard !Task.isCancelled else { return }
-            self.baseImage = image
-            self.composedBase = image.map { ($0, requested) }
+            self.composedBase = image.map { ($0, canvas) }
+            if targets.isEmpty {
+                self.baseImage = image
+            } else if let image {
+                // The composed image already is the shot when the crop is the
+                // whole window; only a smaller selection cuts from it.
+                self.baseImage = self.selection.map {
+                    $0 == canvas ? image : WindowStencil.crop(image, to: $0, within: canvas) ?? image
+                } ?? image
+            } else {
+                self.baseImage = nil
+            }
             self.windowCaptureFailed = !targets.isEmpty && image == nil
             // The selection may have moved while this was being captured: the
             // image has to be the one for the rect the user has now.

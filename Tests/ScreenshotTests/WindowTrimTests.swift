@@ -34,6 +34,28 @@ final class WindowTrimTests: XCTestCase {
         XCTAssertEqual(trimmed.rect.height, 40, accuracy: 0.01)
     }
 
+    func testAnOpaqueBlackWindowIsNotEmpty() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 60,
+            height: 40,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(NSColor.black.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: 60, height: 40))
+        let image = try XCTUnwrap(context.makeImage())
+
+        let trimmed = try XCTUnwrap(
+            WindowTrim.content(of: image, in: CGRect(x: 0, y: 0, width: 60, height: 40)),
+            "An opaque black window draws all of itself; luminance used to read it as empty"
+        )
+        XCTAssertEqual(trimmed.image.width, 60)
+        XCTAssertEqual(trimmed.image.height, 40)
+    }
+
     func testAWindowWithoutAlphaKeepsItsWholeFrame() throws {
         let context = try XCTUnwrap(CGContext(
             data: nil,

@@ -62,6 +62,9 @@ final class ScreenshotCoordinator {
     /// Windows that were captured at the press and drew nothing. They hide
     /// nothing either, so they stay out of the occlusion order.
     private var emptyWindows: Set<CGWindowID> = []
+    /// What each captured window really draws, by id. A panel's frame can be
+    /// far larger than its content, and the occlusion order needs the content.
+    private var trimmedBounds: [CGWindowID: CGRect] = [:]
     private let recognitionWindow = TextRecognitionWindowController()
 
     /// Creates the coordinator; extensions are offered to the capture toolbar.
@@ -315,7 +318,7 @@ final class ScreenshotCoordinator {
                 pressWindows: windows,
                 occluders: WindowPick.occlusionOrder(
                     stack: snapshot.stack,
-                    effective: Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0.bounds) }),
+                    effective: self.trimmedBounds,
                     empty: self.emptyWindows
                 ),
                 finishOnSelect: finishOnSelect
@@ -337,6 +340,7 @@ final class ScreenshotCoordinator {
 
         frozenScreens = frozen
         emptyWindows.removeAll()
+        trimmedBounds.removeAll()
         uncoveredWindows = WindowPick.uncovered(in: occluders.isEmpty ? pressWindows : occluders)
         selections.session.prepareForCapture()
 
@@ -352,6 +356,7 @@ final class ScreenshotCoordinator {
                 self?.frameOnlyWindows.removeAll()
                 self?.uncoveredWindows.removeAll()
                 self?.emptyWindows.removeAll()
+                self?.trimmedBounds.removeAll()
             },
             captureBase: { [weak self] rect, screen in
                 await self?.captureRegion(rect, screen)
@@ -418,13 +423,19 @@ final class ScreenshotCoordinator {
         var excluded = SelectionController.overlayWindowIDs
         if let dockID { excluded.insert(dockID) }
         var candidates = WindowPick.pressSnapshot(from: list, excluding: excluded)
-        var stack = WindowPick.stack(from: list, excluding: excluded)
+        var stack = WindowPick.stack(from: list, excluding: SelectionController.overlayWindowIDs)
         if let dock = Self.dockPick(from: dockInfo) {
             frameOnlyWindows.insert(dock.id)
             candidates.append(dock)
             // The Dock's window is the whole display; the strip is what it
-            // draws, so that is what it hides.
-            stack = stack.map { $0.id == dock.id ? dock : $0 }
+            // draws, so that is what it hides. It stays in its place in the
+            // stack rather than being dropped, or a window under it would read
+            // as uncovered.
+            if let index = stack.firstIndex(where: { $0.id == dock.id }) {
+                stack[index] = dock
+            } else {
+                stack.append(dock)
+            }
         }
         return (candidates, stack)
     }
@@ -471,13 +482,15 @@ final class ScreenshotCoordinator {
                 captured.append(candidate)
                 continue
             }
-            guard let trimmed = WindowTrim.content(of: image, in: candidate.bounds),
-                  trimmed.rect.width >= 8, trimmed.rect.height >= 8
-            else {
-                // A window that draws nothing does not hide what is under it.
+            guard let trimmed = WindowTrim.content(of: image, in: candidate.bounds) else {
+                // Nothing drawn: it hides nothing either.
                 emptyWindows.insert(candidate.id)
                 continue
             }
+            trimmedBounds[candidate.id] = trimmed.rect
+            // A sliver is not something a user aims at, but it still hides
+            // what is under it.
+            guard trimmed.rect.width >= 8, trimmed.rect.height >= 8 else { continue }
             frozenWindowImages[candidate.id] = trimmed.image
             captured.append(
                 PressWindow(id: candidate.id, layer: candidate.layer, bounds: trimmed.rect)
@@ -640,6 +653,7 @@ final class ScreenshotCoordinator {
             frameOnlyWindows.removeAll()
             uncoveredWindows.removeAll()
             emptyWindows.removeAll()
+            trimmedBounds.removeAll()
         }
         do {
             // The overlay already froze the region for live mosaic/blur; only
