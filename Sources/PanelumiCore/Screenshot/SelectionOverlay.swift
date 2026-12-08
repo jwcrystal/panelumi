@@ -1041,6 +1041,7 @@ final class SelectionView: NSView {
             stroke.lineWidth = 1
             selectionAppearance.color(for: .editorOutline).setStroke()
             stroke.stroke()
+            drawLabel(sizeText(for: selection), in: selection, placement: .editor)
             if windowCaptureFailed {
                 drawHint(t("The selected window could not be captured. Press Esc to try again."))
             }
@@ -1059,7 +1060,7 @@ final class SelectionView: NSView {
             }
 
             if windowTargets.isEmpty { drawHandles(for: selection) }
-            drawLabel(sizeText(for: selection), above: selection)
+            drawLabel(sizeText(for: selection), in: selection)
 
             if windowTargets.isEmpty {
                 drawHint(t("Enter or drag to edit · R reuses the last region · Esc cancels"))
@@ -1142,7 +1143,16 @@ final class SelectionView: NSView {
         }
     }
 
-    private func drawLabel(_ text: String, above rect: CGRect) {
+    /// Where the size pill goes. The editor keeps it above the region while the
+    /// toolbar is not there, and otherwise inside the region's top edge: the
+    /// toolbar takes the room below the region first and the room above it
+    /// second, so the inside top is the one place the two never meet.
+    private enum LabelPlacement {
+        case outsideRegion
+        case editor
+    }
+
+    private func drawLabel(_ text: String, in rect: CGRect, placement: LabelPlacement = .outsideRegion) {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
             .foregroundColor: selectionAppearance.color(for: .sizeLabel),
@@ -1150,21 +1160,29 @@ final class SelectionView: NSView {
         let string = NSAttributedString(string: text, attributes: attributes)
         let size = string.size()
         let padding = NSSize(width: 7, height: 3)
+        let box = NSSize(width: size.width + padding.width * 2, height: size.height + padding.height * 2)
 
-        var origin = NSPoint(x: rect.minX, y: rect.maxY + 8)
-        if origin.y + size.height + padding.height * 2 > bounds.maxY {
-            origin.y = rect.minY - size.height - padding.height * 2 - 8
-        }
-        if origin.y < bounds.minY {
-            origin.y = rect.minY + 8
+        let origin: NSPoint
+        switch placement {
+        case .outsideRegion:
+            var above = NSPoint(x: rect.minX, y: rect.maxY + 8)
+            if above.y + box.height > bounds.maxY {
+                above.y = rect.minY - box.height - 8
+            }
+            if above.y < bounds.minY {
+                above.y = rect.minY + 8
+            }
+            origin = above
+        case .editor:
+            let toolbarAbove = toolbarHost.map { !$0.isHidden && $0.frame.minY >= rect.maxY } ?? false
+            var above = NSPoint(x: rect.minX, y: rect.maxY + 8)
+            if toolbarAbove || above.y + box.height > bounds.maxY {
+                above.y = max(bounds.minY + 4, rect.maxY - box.height - 8)
+            }
+            origin = above
         }
 
-        let background = NSRect(
-            x: origin.x,
-            y: origin.y,
-            width: size.width + padding.width * 2,
-            height: size.height + padding.height * 2
-        )
+        let background = NSRect(origin: origin, size: box)
         NSColor.black.withAlphaComponent(0.7).setFill()
         NSBezierPath(roundedRect: background, xRadius: 5, yRadius: 5).fill()
         string.draw(at: NSPoint(x: origin.x + padding.width, y: origin.y + padding.height))
