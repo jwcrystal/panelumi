@@ -790,7 +790,9 @@ final class SelectionView: NSView {
     func pointerShape(at point: CGPoint) -> PointerShape {
         // The eyedropper owns the click wherever it lands.
         if session.isPickingColor { return .nothing }
-        if let handle = regionHandle(at: point) { return .regionHandle(handle) }
+        if let handle = regionHandle(at: point), windowTargets.isEmpty || editing {
+            return .regionHandle(handle)
+        }
         guard let selection, selection.contains(point) else { return .nothing }
         if !editing { return .region }
         guard session.tool == .select else { return .region }
@@ -1024,22 +1026,17 @@ final class SelectionView: NSView {
         }
 
         if editing {
-            let resizing: Bool = {
-                if case .resizing = interaction { return true }
-                return false
-            }()
-
-            if !resizing {
-                if let baseImage {
-                    NSImage(cgImage: baseImage, size: selection.size).draw(in: selection)
-                }
-                drawAnnotations(in: selection)
-                if let options = session.watermarkOptions, !session.watermarkHidden {
-                    AnnotationRenderer.drawWatermark(options, in: selection)
-                }
-                drawAnnotationSelection(in: selection)
-                drawTextBubble(in: selection)
+            // The base follows the selection while it is dragged, so it is the
+            // right picture at every step, crops and composites alike.
+            if let baseImage {
+                NSImage(cgImage: baseImage, size: selection.size).draw(in: selection)
             }
+            drawAnnotations(in: selection)
+            if let options = session.watermarkOptions, !session.watermarkHidden {
+                AnnotationRenderer.drawWatermark(options, in: selection)
+            }
+            drawAnnotationSelection(in: selection)
+            drawTextBubble(in: selection)
 
             // A window pick can be cropped: its edges pull in to the windows
             // it was composed from, never past them.
@@ -2046,12 +2043,15 @@ final class SelectionView: NSView {
             session.endInteractiveChange()
 
         case .resizing:
-            loadBase()
+            // A window pick is already composed and the crop comes from that
+            // image, so composing again would only draw the same pixels and
+            // show the old, larger one stretched until it lands.
+            if windowTargets.isEmpty || composedBase == nil { loadBase() }
 
         case .moving:
             // The block was carried somewhere else: the pixels come from
             // there, not from where the drag started.
-            if editing { loadBase() }
+            if editing, windowTargets.isEmpty || composedBase == nil { loadBase() }
 
         default:
             break
@@ -2591,7 +2591,7 @@ final class SelectionView: NSView {
     /// The region's resize handles: absent while a window set is being picked,
     /// whose canvas is not resizable.
     private func regionHandle(at point: CGPoint) -> Handle? {
-        guard let selection, windowTargets.isEmpty else { return nil }
+        guard let selection else { return nil }
         return handle(at: point, in: selection)
     }
 
