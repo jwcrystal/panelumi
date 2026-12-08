@@ -631,6 +631,16 @@ final class SelectionView: NSView {
     /// The dim over everything the region does not cover. The layer backdrop
     /// uses the same value before the first draw.
     static let dimAlpha: CGFloat = 0.45
+    /// The size pill's fill alpha, shared by its drawing and the contrast floor
+    /// below.
+    private static let sizeLabelFillAlpha: CGFloat = 0.7
+    /// The lightest the pill's fill comes out: the fill over the screen dimmed
+    /// to its brightest. Light text is hardest to read on that colour, so the
+    /// label's contrast floor is checked against it.
+    static let sizeLabelBackdrop: NSColor = {
+        let white = (1 - SelectionView.dimAlpha) * (1 - SelectionView.sizeLabelFillAlpha)
+        return NSColor(srgbRed: white, green: white, blue: white, alpha: 1)
+    }()
 
     enum Handle: CaseIterable {
         case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
@@ -1163,7 +1173,7 @@ final class SelectionView: NSView {
     private func sizeLabel(_ text: String, in rect: CGRect, placement: LabelPlacement) -> SizeLabel {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: selectionAppearance.color(for: .sizeLabel),
+            .foregroundColor: selectionAppearance.sizeLabelColor(on: Self.sizeLabelBackdrop),
         ]
         let string = NSAttributedString(string: text, attributes: attributes)
         let size = string.size()
@@ -1198,7 +1208,7 @@ final class SelectionView: NSView {
 
     private func drawLabel(_ text: String, in rect: CGRect, placement: LabelPlacement = .outsideRegion) {
         let label = sizeLabel(text, in: rect, placement: placement)
-        NSColor.black.withAlphaComponent(0.7).setFill()
+        NSColor.black.withAlphaComponent(Self.sizeLabelFillAlpha).setFill()
         NSBezierPath(roundedRect: label.frame, xRadius: 5, yRadius: 5).fill()
         label.string.draw(at: NSPoint(
             x: label.frame.minX + label.padding.width,

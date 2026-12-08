@@ -146,6 +146,21 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
     }
 
     @MainActor
+    func testTheDrawnSizeLabelLiftsADarkTint() throws {
+        let indigo = NSColor(srgbRed: 79 / 255, green: 70 / 255, blue: 229 / 255, alpha: 1)
+        let view = try makeView(labelTint: indigo)
+        let region = CGRect(x: 100, y: 100, width: 220, height: 110)
+        view.mouseDown(with: try mouse(.leftMouseDown, at: region.origin))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: region.maxX, y: region.maxY)))
+        XCTAssertEqual(view.selection, region)
+
+        let lifted = SelectionAppearance(tint: indigo).sizeLabelColor(on: SelectionView.sizeLabelBackdrop)
+        XCTAssertNotEqual(lifted.usingColorSpace(.sRGB), indigo.usingColorSpace(.sRGB))
+        try assertPixels(in: view, area: view.sizeLabelFrameForDebug(in: region, editor: false),
+                         color: lifted, opacity: 1, "lifted size label")
+    }
+
+    @MainActor
     func testHoverAndAddedWindowHaveDistinctOutlines() throws {
         let added = CGRect(x: 100, y: 100, width: 120, height: 85)
         let hovered = CGRect(x: 300, y: 100, width: 120, height: 85)
@@ -244,7 +259,7 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
     }
 
     @MainActor
-    private func makeView(windows: [CGRect] = [], haloTint: NSColor? = nil) throws -> SelectionView {
+    private func makeView(windows: [CGRect] = [], haloTint: NSColor? = nil, labelTint: NSColor? = nil) throws -> SelectionView {
         _ = NSApplication.shared
         guard let screen = NSScreen.screens.first else { throw XCTSkip("Needs a screen for the selection view") }
         let primaryHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
@@ -258,6 +273,7 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
         }
         var tints = partTints
         if let haloTint { tints[.diagonalCursorHalo] = haloTint }
+        if let labelTint { tints[.sizeLabel] = labelTint }
         let view = SelectionView(
             screen: screen, session: CaptureSession(), captureBase: { _, _ in nil },
             pressWindows: pressWindows, appearance: SelectionAppearance(tint: .purple, partTints: tints)
