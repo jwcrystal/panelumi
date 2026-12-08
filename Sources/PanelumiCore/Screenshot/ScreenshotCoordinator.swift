@@ -428,14 +428,8 @@ final class ScreenshotCoordinator {
             frameOnlyWindows.insert(dock.id)
             candidates.append(dock)
             // The Dock's window is the whole display; the strip is what it
-            // draws, so that is what it hides. It stays in its place in the
-            // stack rather than being dropped, or a window under it would read
-            // as uncovered.
-            if let index = stack.firstIndex(where: { $0.id == dock.id }) {
-                stack[index] = dock
-            } else {
-                stack.append(dock)
-            }
+            // draws, so that is what it hides.
+            stack = WindowPick.replacingDock(in: stack, with: dock)
         }
         return (candidates, stack)
     }

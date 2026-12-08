@@ -82,6 +82,9 @@ enum WindowTrim {
         var minX = width, minY = height, maxX = -1, maxY = -1
         for y in 0..<height {
             let start = y * row
+            // A cut, not a measurement: screen captures carry a one-pixel rim
+            // of near-zero alpha around a window's edge, and counting that as
+            // content would make every window cover its own full frame.
             for x in 0..<width where pixels[start + x * 4 + 3] > 8 {
                 if x < minX { minX = x }
                 if x > maxX { maxX = x }
@@ -237,6 +240,18 @@ enum WindowPick {
                 bounds: effective[window.id] ?? window.bounds
             )
         }
+    }
+
+    /// The stack with the Dock's window swapped for the strip it draws, kept in
+    /// the place it holds: dropping it instead would let a window under the
+    /// Dock read as uncovered and put the Dock in the crop.
+    static func replacingDock(in stack: [PressWindow], with dock: PressWindow) -> [PressWindow] {
+        guard let index = stack.firstIndex(where: { $0.id == dock.id }) else {
+            return stack + [dock]
+        }
+        var replaced = stack
+        replaced[index] = dock
+        return replaced
     }
 }
 

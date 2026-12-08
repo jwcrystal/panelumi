@@ -138,6 +138,23 @@ final class WindowPickTests: XCTestCase {
         XCTAssertEqual(blank.map(\.id), [2], "A window that draws nothing hides nothing")
     }
 
+    func testTheDockKeepsItsPlaceInTheStack() {
+        let dockRaw = PressWindow(id: 3, layer: 20, bounds: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let stack = [
+            dockRaw,
+            PressWindow(id: 7, layer: 0, bounds: CGRect(x: 0, y: 0, width: 200, height: 200)),
+            PressWindow(id: 8, layer: 0, bounds: CGRect(x: 400, y: 100, width: 200, height: 200)),
+        ]
+        let strip = PressWindow(id: 3, layer: 20, bounds: CGRect(x: 0, y: 0, width: 800, height: 60))
+
+        let replaced = WindowPick.replacingDock(in: stack, with: strip)
+        XCTAssertEqual(replaced.map(\.id), [3, 7, 8], "The Dock keeps its place rather than moving to the end")
+        XCTAssertEqual(
+            WindowPick.uncovered(in: replaced), [3, 8],
+            "7 sits under the strip, 8 does not — dropping the Dock would have kept 7"
+        )
+    }
+
     func testASmallWindowOnTopKeepsTheWindowBelowOutOfTheFreeze() {
         let order = [
             PressWindow(id: 1, layer: 0, bounds: CGRect(x: 100, y: 100, width: 20, height: 20)),
