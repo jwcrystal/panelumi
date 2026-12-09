@@ -161,6 +161,21 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
     }
 
     @MainActor
+    func testASizeLabelInsideTheRegionIsLiftedAgainstTheUndimmedImage() throws {
+        let indigo = NSColor(srgbRed: 79 / 255, green: 70 / 255, blue: 229 / 255, alpha: 1)
+        let view = try makeView(labelTint: indigo)
+        // Against the bottom of the screen the toolbar moves above the region,
+        // and the pill goes inside it, over the undimmed image.
+        let region = CGRect(x: 100, y: 8, width: 220, height: 80)
+        view.presetSelection(region)
+        let frame = view.sizeLabelFrameForDebug(in: region, editor: true)
+        XCTAssertTrue(region.contains(frame), "the pill is inside the region")
+
+        let lifted = SelectionAppearance(tint: indigo).sizeLabelColor(on: SelectionView.sizeLabelBackdropInsideRegion)
+        try assertPixels(in: view, area: frame, color: lifted, opacity: 1, "size label lifted against the undimmed image")
+    }
+
+    @MainActor
     func testHoverAndAddedWindowHaveDistinctOutlines() throws {
         let added = CGRect(x: 100, y: 100, width: 120, height: 85)
         let hovered = CGRect(x: 300, y: 100, width: 120, height: 85)

@@ -58,15 +58,23 @@ final class SelectionAppearanceTests: XCTestCase {
         let original = try XCTUnwrap(indigo.usingColorSpace(.sRGB))
         XCTAssertGreaterThan(lifted.blueComponent, lifted.greenComponent)
         XCTAssertGreaterThan(lifted.greenComponent, original.greenComponent)
+
+        // Inside the region the pill sits on the undimmed image, a lighter
+        // fill, so the same tint is lifted further.
+        let inside = SelectionView.sizeLabelBackdropInsideRegion
+        let innerText = SelectionAppearance(tint: indigo).sizeLabelColor(on: inside)
+        XCTAssertGreaterThanOrEqual(SelectionAppearance.contrast(innerText, inside), 5)
+        XCTAssertGreaterThan(try XCTUnwrap(innerText.usingColorSpace(.sRGB)).greenComponent, lifted.greenComponent)
     }
 
     func testTheSizeLabelLeavesAReadableTintAlone() {
-        let fill = SelectionView.sizeLabelBackdrop
         let tints: [NSColor] = [.white, NSColor(srgbRed: 1, green: 212 / 255, blue: 0, alpha: 1)]
-        for tint in tints {
-            let text = SelectionAppearance(tint: tint).sizeLabelColor(on: fill)
-            XCTAssertGreaterThanOrEqual(SelectionAppearance.contrast(text, fill), 5)
-            XCTAssertEqual(text.usingColorSpace(.sRGB), tint.usingColorSpace(.sRGB))
+        for fill in [SelectionView.sizeLabelBackdrop, SelectionView.sizeLabelBackdropInsideRegion] {
+            for tint in tints {
+                let text = SelectionAppearance(tint: tint).sizeLabelColor(on: fill)
+                XCTAssertGreaterThanOrEqual(SelectionAppearance.contrast(text, fill), 5)
+                XCTAssertEqual(text.usingColorSpace(.sRGB), tint.usingColorSpace(.sRGB))
+            }
         }
     }
 
