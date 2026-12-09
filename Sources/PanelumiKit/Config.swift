@@ -14,19 +14,24 @@ public struct PanelumiConfig: Codable, Equatable {
     public var didCompleteSetup: Bool
     /// ⌥E is installed once as the default screenshot shortcut.
     public var didSeedScreenshotShortcut: Bool
+    /// Opt-in daily update check. Off by default: the app only asks GitHub
+    /// about a newer release when the user has turned it on.
+    public var autoUpdateEnabled: Bool
 
     public init(
         order: [String] = [],
         disabled: Set<String> = [],
         hotkeys: [String: HotkeyBinding] = [:],
         didCompleteSetup: Bool = false,
-        didSeedScreenshotShortcut: Bool = false
+        didSeedScreenshotShortcut: Bool = false,
+        autoUpdateEnabled: Bool = false
     ) {
         self.order = order
         self.disabled = disabled
         self.hotkeys = hotkeys
         self.didCompleteSetup = didCompleteSetup
         self.didSeedScreenshotShortcut = didSeedScreenshotShortcut
+        self.autoUpdateEnabled = autoUpdateEnabled
     }
 
     // Decoded field by field so a config written by an older build still loads.
@@ -37,6 +42,7 @@ public struct PanelumiConfig: Codable, Equatable {
         hotkeys = try container.decodeIfPresent([String: HotkeyBinding].self, forKey: .hotkeys) ?? [:]
         didCompleteSetup = try container.decodeIfPresent(Bool.self, forKey: .didCompleteSetup) ?? false
         didSeedScreenshotShortcut = try container.decodeIfPresent(Bool.self, forKey: .didSeedScreenshotShortcut) ?? false
+        autoUpdateEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoUpdateEnabled) ?? false
     }
 
     /// Applies the saved order, then slips ids the config has never seen in next
