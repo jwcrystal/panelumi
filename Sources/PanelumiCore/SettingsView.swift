@@ -1257,45 +1257,42 @@ private struct AboutPane: View {
     private var about: AboutInfo { .current }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 0) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .frame(width: 88, height: 88)
 
             Text(about.build.edition.isEmpty ? t("Panelumi") : "\(t("Panelumi")) \(about.build.edition)")
                 .font(.system(size: 22, weight: .semibold))
+                .padding(.top, 14)
 
-            Text(tf("Version %@", about.build.version))
+            Text(about.versionLine)
                 .font(.callout)
                 .foregroundStyle(.secondary)
-
-            if let coreVersionTitle = about.coreVersionTitle {
-                Text(coreVersionTitle)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
+                .padding(.top, 12)
 
             Text(t("One menu instead of several apps.\nNo telemetry."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .padding(.top, 4)
+                .padding(.top, 18)
 
             HStack(spacing: 18) {
                 Link(about.repositoryTitle, destination: AppIdentity.current.repositoryURL)
                 Link(about.issuesTitle, destination: AppIdentity.current.issuesURL)
             }
             .font(.callout)
-            .padding(.top, 6)
-
+            .padding(.top, 22)
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottom) {
             if let copyright = about.copyright {
                 Text(copyright)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .padding(.top, 4)
+                    .padding(.bottom, 26)
             }
         }
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
