@@ -35,7 +35,9 @@ Needs macOS 14 or later. Download the zip from [Releases](https://github.com/jwc
 
 `xattr -dr com.apple.quarantine /Applications/Panelumi.app` does the same from a terminal. Right-click → Open stopped working in macOS 15. Every release from 0.9.1 on is signed with the same certificate, so updating keeps the Accessibility, Automation and Screen Recording grants. Coming from 0.9.0 or earlier, or switching between a release and a local build, asks for them once more.
 
-To see whether a newer release is out, choose **Check for Updates…** in the menu. It compares the running version with the latest GitHub release and offers the download page; Panelumi never checks on its own. The same menu shows the running version just below that item.
+To see whether a newer release is out, choose **Check for Updates…** in the menu. It compares the running version with the latest GitHub release and offers the download page. The same menu shows the running version just below that item.
+
+Rather than checking by hand, you can turn on **Check for updates automatically** in Settings › General. Panelumi then asks GitHub for the latest release at most once a day — when the app launches and when the menu opens — silently: a newer version shows up as a menu item, and nothing else changes. The check sends your IP address and a user agent string to GitHub's API; there is no analytics.
 
 ### Build from source
 
