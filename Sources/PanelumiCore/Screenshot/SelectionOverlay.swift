@@ -1206,10 +1206,12 @@ final class SelectionView: NSView {
             origin = above
         }
 
-        // A pill inside the region sits on the undimmed image, a lighter fill
-        // than the dim around it, so its text is lifted against that one.
+        // A pill that overlaps the region sits at least partly on the undimmed
+        // image, a lighter fill than the dim around it, so its text is lifted
+        // against that one. Overlap rather than containment: a region narrower
+        // than the pill leaves part of the text over the image too.
         let frame = CGRect(origin: origin, size: box)
-        let backdrop = rect.contains(frame) ? Self.sizeLabelBackdropInsideRegion : Self.sizeLabelBackdrop
+        let backdrop = rect.intersects(frame) ? Self.sizeLabelBackdropInsideRegion : Self.sizeLabelBackdrop
         let string = NSAttributedString(string: text, attributes: [
             .font: font,
             .foregroundColor: selectionAppearance.sizeLabelColor(on: backdrop),

@@ -176,6 +176,25 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
     }
 
     @MainActor
+    func testASizeLabelWiderThanTheRegionIsLiftedAgainstTheUndimmedImage() throws {
+        let indigo = NSColor(srgbRed: 79 / 255, green: 70 / 255, blue: 229 / 255, alpha: 1)
+        let view = try makeView(labelTint: indigo)
+        // A strip from edge to edge, away from the colour hint in the
+        // bottom-left corner: the pill has to sit inside it, and is wider than
+        // it, so part of the text is over the undimmed image.
+        let strip = CGRect(x: 400, y: 0, width: 36, height: 280)
+        view.mouseDown(with: try mouse(.leftMouseDown, at: strip.origin))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: strip.maxX, y: strip.maxY)))
+        XCTAssertEqual(view.selection, strip)
+
+        let frame = view.sizeLabelFrameForDebug(in: strip, editor: false)
+        XCTAssertTrue(strip.intersects(frame), "the pill sits inside the strip")
+        XCTAssertFalse(strip.contains(frame), "and is wider than it")
+        let lifted = SelectionAppearance(tint: indigo).sizeLabelColor(on: SelectionView.sizeLabelBackdropInsideRegion)
+        try assertPixels(in: view, area: frame, color: lifted, opacity: 1, "size label lifted against the undimmed image")
+    }
+
+    @MainActor
     func testHoverAndAddedWindowHaveDistinctOutlines() throws {
         let added = CGRect(x: 100, y: 100, width: 120, height: 85)
         let hovered = CGRect(x: 300, y: 100, width: 120, height: 85)
