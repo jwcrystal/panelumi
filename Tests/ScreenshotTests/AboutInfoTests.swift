@@ -12,19 +12,19 @@ final class AboutInfoTests: XCTestCase {
 
         XCTAssertFalse(about.isEmbeddedCore)
         XCTAssertNil(about.coreVersion)
-        XCTAssertNil(about.coreVersionTitle)
+        XCTAssertEqual(about.versionLine, "Version 0.15.3")
         XCTAssertEqual(about.repositoryTitle, "Repository")
         XCTAssertEqual(about.issuesTitle, "Report an Issue")
     }
 
-    func testCoreVersionAddsItsLineAndNamesTheCoreInBothLinks() {
+    func testCoreVersionSharesTheVersionLineAndNamesTheCoreInBothLinks() {
         var info = versionOnly
         info["PanelumiBundledCoreVersion"] = "0.15.3"
 
         let about = AboutInfo(info: info)
 
         XCTAssertTrue(about.isEmbeddedCore)
-        XCTAssertEqual(about.coreVersionTitle, "Core version 0.15.3")
+        XCTAssertEqual(about.versionLine, "Version 0.15.3 · Core 0.15.3")
         XCTAssertEqual(about.repositoryTitle, "Core source")
         XCTAssertEqual(about.issuesTitle, "Report a core issue")
     }
@@ -45,7 +45,7 @@ final class AboutInfoTests: XCTestCase {
         let about = AboutInfo(info: info)
 
         XCTAssertFalse(about.isEmbeddedCore)
-        XCTAssertNil(about.coreVersionTitle)
+        XCTAssertEqual(about.versionLine, "Version 0.15.3")
         XCTAssertNil(about.copyright)
         XCTAssertEqual(about.repositoryTitle, "Repository")
         XCTAssertEqual(about.issuesTitle, "Report an Issue")

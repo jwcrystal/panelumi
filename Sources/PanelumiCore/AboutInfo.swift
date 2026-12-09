@@ -35,9 +35,12 @@ struct AboutInfo: Equatable {
         coreVersion != nil
     }
 
-    /// nil in the app's own build; the pane hides the line when it is nil.
-    var coreVersionTitle: String? {
-        coreVersion.map { tf("Core version %@", $0) }
+    /// "Version 0.15.3", or "Version 0.15.3 · Core 0.15.3" when a core is
+    /// bundled, so the two numbers share one line and one text size.
+    var versionLine: String {
+        let version = tf("Version %@", build.version)
+        guard let coreVersion else { return version }
+        return "\(version) · \(tf("Core %@", coreVersion))"
     }
 
     var repositoryTitle: String {
