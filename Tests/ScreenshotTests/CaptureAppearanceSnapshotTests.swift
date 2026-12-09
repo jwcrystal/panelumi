@@ -163,8 +163,11 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
 
     @MainActor
     func testEditorSizeLabelKeepsTheSelectionPhaseSpotBesideACentredToolbar() throws {
-        let view = try makeView(size: NSSize(width: 900, height: 280))
-        let region = view.bounds
+        // Wide enough that the centred toolbar leaves the bottom-left corner
+        // alone, and starting past the colour hint's corner, so both phases
+        // find the same spot.
+        let view = try makeView(size: NSSize(width: 1600, height: 280))
+        let region = CGRect(x: 260, y: 0, width: 1340, height: 280)
         view.presetSelection(region)
         let toolbar = try XCTUnwrap(view.toolbarHost).frame
         XCTAssertGreaterThan(toolbar.minX, region.minX + 90, "the toolbar is centred and leaves the corner free")
@@ -194,6 +197,33 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
         XCTAssertTrue(view.isEditing)
         let editing = view.sizeLabelFrameForDebug(in: strip, editor: true)
         XCTAssertTrue(view.bounds.contains(editing), "the editor's size label stays inside the screen")
+    }
+
+    @MainActor
+    func testSelectionSizeLabelLeavesTheColourHintAlone() throws {
+        let view = try makeView()
+        // A strip from edge to edge has the pill inside it, in the bottom-left
+        // corner: right where the colour hint sits whenever the region starts
+        // near the screen's left edge.
+        let strip = CGRect(x: 100, y: 0, width: 36, height: 280)
+        view.mouseDown(with: try mouse(.leftMouseDown, at: strip.origin))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: strip.maxX, y: strip.maxY)))
+        XCTAssertEqual(view.selection, strip)
+
+        let frame = view.sizeLabelFrameForDebug(in: strip, editor: false)
+        XCTAssertEqual(frame.maxX, strip.maxX - 8, accuracy: 0.5, "in the top-right corner")
+        XCTAssertGreaterThanOrEqual(frame.minY, strip.midY, "away from the colour hint at the bottom-left")
+        try assertPixels(in: view, area: frame, for: .sizeLabel)
+
+        // Away from the hint, the corner is the one the selection phase always used.
+        let right = CGRect(x: 400, y: 0, width: 36, height: 280)
+        view.mouseDown(with: try mouse(.leftMouseDown, at: right.origin))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: right.maxX, y: right.maxY)))
+        XCTAssertEqual(view.selection, right)
+        let bottomLeft = view.sizeLabelFrameForDebug(in: right, editor: false)
+        XCTAssertEqual(bottomLeft.minY, right.minY + 8, accuracy: 0.5)
+        XCTAssertEqual(bottomLeft.minX, right.minX, accuracy: 0.5)
+        try assertPixels(in: view, area: bottomLeft, for: .sizeLabel)
     }
 
     @MainActor
