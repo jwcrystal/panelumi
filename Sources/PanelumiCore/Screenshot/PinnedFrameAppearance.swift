@@ -4,7 +4,8 @@ import AppKit
 ///
 /// A host supplies explicit colours. From the outside in: halo, tint line,
 /// halo. The picture keeps its exact rectangle; the window grows to hold the
-/// bands.
+/// bands. A white tint or a zero line width suppresses the entire frame,
+/// including both halo bands.
 public struct PinnedFrameAppearance: Sendable, Equatable {
     /// The widest line ``lineWidth`` may be, in points: the band grows the
     /// window on every side, so a wider line would crowd out the picture.
@@ -55,11 +56,8 @@ public struct PinnedFrameAppearance: Sendable, Equatable {
         self.haloWidth = haloBand
     }
 
-    /// How far the frame reaches in from the window edge, per side.
-    ///
-    /// White, or a zero line width, draws nothing against the default white
-    /// backdrop, so it takes the zero-inset path and suppresses the halo too:
-    /// a halo alone is not a frame.
+    /// How far the frame reaches in from the window edge, per side; zero when
+    /// the type's documentation says the frame is suppressed.
     var inset: CGFloat {
         guard !isSuppressed else { return 0 }
         return lineWidth + haloOuterWidth + haloInnerWidth
