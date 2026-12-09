@@ -14,6 +14,17 @@ final class PinnedFrameAppearanceTests: XCTestCase {
         PinnedFrameAppearance(tint: Self.red, halo: halo, lineWidth: lineWidth, haloWidth: haloWidth)
     }
 
+    /// The point under `anchor` as a fraction of the picture on screen, so two
+    /// zooms can be compared without knowing either window's frame.
+    @MainActor
+    private func pictureFraction(under anchor: NSPoint, in window: PinnedWindow) throws -> NSPoint {
+        let picture = try pictureRectInWindow(window)
+        return NSPoint(
+            x: (anchor.x - picture.minX) / picture.width,
+            y: (anchor.y - picture.minY) / picture.height
+        )
+    }
+
     // MARK: - Geometry
 
     @MainActor
@@ -71,6 +82,51 @@ final class PinnedFrameAppearanceTests: XCTestCase {
 
         let content = try XCTUnwrap(window.contentView as? PinnedContentView)
         XCTAssertEqual(content.imageView.frame.size, NSSize(width: 800, height: 600))
+    }
+
+    /// A frame keeps its band width at every zoom, so the anchor must be
+    /// measured against the picture. Measured against the window, the point
+    /// under the pointer drifts outward as the pin grows.
+    @MainActor
+    func testZoomWithAFrameKeepsThePointUnderThePointerOnTheSamePictureSpot() throws {
+        let region = CGRect(x: 100, y: 100, width: 400, height: 300)
+        let window = try makeWindow(region: region, imageSize: region.size, appearance: framed())
+        // A picture point away from the centre, so a centre-only rule cannot pass.
+        let anchor = NSPoint(x: 140, y: 130)
+
+        let before = try pictureFraction(under: anchor, in: window)
+        XCTAssertEqual(before.x, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(before.y, 0.1, accuracy: 0.0001)
+
+        window.setZoom(2, around: anchor)
+
+        let after = try pictureFraction(under: anchor, in: window)
+        XCTAssertEqual(after.x, before.x, accuracy: 0.0001)
+        XCTAssertEqual(after.y, before.y, accuracy: 0.0001)
+
+        // The picture grows about that point, and the 16 pt band stays outside it.
+        XCTAssertEqual(
+            try pictureRectInWindow(window),
+            CGRect(x: 60, y: 70, width: 800, height: 600)
+        )
+    }
+
+    /// Without a frame the anchor is the window's own point, exactly as before
+    /// the frame existed.
+    @MainActor
+    func testZoomWithoutAFrameStillAnchorsAsTheWindowPointToday() throws {
+        let window = PinnedWindow(
+            contentRect: NSRect(x: 100, y: 100, width: 400, height: 300),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        window.naturalSize = NSSize(width: 400, height: 300)
+        let anchor = NSPoint(x: 300, y: 250)
+
+        window.setZoom(2, around: anchor)
+
+        XCTAssertEqual(window.frame, NSRect(x: -100, y: -50, width: 800, height: 600))
     }
 
     // MARK: - Degenerate appearances

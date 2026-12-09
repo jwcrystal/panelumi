@@ -1046,13 +1046,20 @@ final class PinnedWindow: NSWindow {
         )
         var frame = self.frame
         let point = anchor ?? NSPoint(x: frame.midX, y: frame.midY)
+        // The anchor's place in the picture, not in the window: the frame's
+        // band keeps its width at every zoom, so measuring against the window
+        // would let the point under the pointer drift as the pin grows.
+        let picture = frame.insetBy(dx: inset, dy: inset)
         let relative = NSPoint(
-            x: frame.width > 0 ? (point.x - frame.minX) / frame.width : 0.5,
-            y: frame.height > 0 ? (point.y - frame.minY) / frame.height : 0.5
+            x: picture.width > 0 ? (point.x - picture.minX) / picture.width : 0.5,
+            y: picture.height > 0 ? (point.y - picture.minY) / picture.height : 0.5
         )
+        // Put that same picture point back under the anchor, then make room
+        // for the band again: the window's origin sits one inset outside the
+        // picture.
         frame = NSRect(
-            x: point.x - size.width * relative.x,
-            y: point.y - size.height * relative.y,
+            x: point.x - inset - (size.width - inset * 2) * relative.x,
+            y: point.y - inset - (size.height - inset * 2) * relative.y,
             width: size.width,
             height: size.height
         )
