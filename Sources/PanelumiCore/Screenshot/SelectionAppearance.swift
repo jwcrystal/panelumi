@@ -7,8 +7,8 @@ import AppKit
 /// Hosts should supply a light tint for contrast against the hint background.
 /// The size label picks its own text colour instead: a dark tint is lifted
 /// toward white until it clears the label's contrast floor
-/// (`sizeLabelColor(on:minimum:)`). Pro's custom colors should use a black or
-/// white hairline to guarantee contrast.
+/// (`sizeLabelColor(on:minimum:)`). Custom colors from an embedding host
+/// should use a black or white hairline to guarantee contrast.
 public struct SelectionAppearance: Sendable {
     enum Part: CaseIterable {
         case takeoverOutline

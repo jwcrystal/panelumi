@@ -19,6 +19,6 @@ final class BuildInfoTests: XCTestCase {
 
     func testEditionIsEmptyUnlessTheBundleSetsIt() {
         XCTAssertEqual(BuildInfo(shortVersion: "0.11.0", buildVersion: nil).edition, "")
-        XCTAssertEqual(BuildInfo(shortVersion: "0.11.0", buildVersion: nil, edition: " Pro ").edition, "Pro")
+        XCTAssertEqual(BuildInfo(shortVersion: "0.11.0", buildVersion: nil, edition: " Acme ").edition, "Acme")
     }
 }
