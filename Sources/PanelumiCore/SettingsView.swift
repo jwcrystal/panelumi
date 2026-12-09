@@ -1254,7 +1254,7 @@ private struct ShortcutsPane: View {
 // MARK: - About
 
 private struct AboutPane: View {
-    private var build: BuildInfo { .current }
+    private var about: AboutInfo { .current }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -1262,27 +1262,38 @@ private struct AboutPane: View {
                 .resizable()
                 .frame(width: 88, height: 88)
 
-            Text(build.edition.isEmpty ? t("Panelumi") : "\(t("Panelumi")) \(build.edition)")
+            Text(about.build.edition.isEmpty ? t("Panelumi") : "\(t("Panelumi")) \(about.build.edition)")
                 .font(.system(size: 22, weight: .semibold))
 
-            Text(tf("Version %@", build.version))
+            Text(tf("Version %@", about.build.version))
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
-            Text(build.edition.isEmpty
-                ? t("One menu instead of several apps.\nNo telemetry, no in-app purchase.")
-                : t("One menu instead of several apps.\nNo telemetry."))
+            if let coreVersionTitle = about.coreVersionTitle {
+                Text(coreVersionTitle)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(t("One menu instead of several apps.\nNo telemetry."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.top, 4)
 
             HStack(spacing: 18) {
-                Link(t("Repository"), destination: AppIdentity.current.repositoryURL)
-                Link(t("Report an Issue"), destination: AppIdentity.current.issuesURL)
+                Link(about.repositoryTitle, destination: AppIdentity.current.repositoryURL)
+                Link(about.issuesTitle, destination: AppIdentity.current.issuesURL)
             }
             .font(.callout)
             .padding(.top, 6)
+
+            if let copyright = about.copyright {
+                Text(copyright)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
+            }
         }
         .padding(28)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

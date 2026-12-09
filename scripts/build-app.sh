@@ -84,6 +84,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <string>Panelumi records audio when you start Recording from its menu.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSHumanReadableCopyright</key>
+    <string>© 2026 Jared Wang</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 </dict>
