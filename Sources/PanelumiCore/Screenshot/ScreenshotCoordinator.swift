@@ -802,10 +802,33 @@ final class ScreenshotCoordinator {
     /// Opens the pin over the area that was captured, at the picture's own size,
     /// so what was pinned stays where it was taken from. The pill's percentage
     /// and the wheel then move it away from that 100%.
+    ///
+    /// A frame is asked for here, once per pin, and fixed for the pin's life.
+    /// The window grows by the frame on every side while the picture keeps the
+    /// capture's own origin and size, so the picture stays exactly where it was
+    /// taken from even though the window is now larger.
     private func pin(_ image: NSImage, at region: CGRect) {
+        let window = makePinnedWindow(image, at: region)
+        window.makeKeyAndOrderFront(nil)
+
+        pinnedWindows.append(window)
+    }
+
+    /// Builds the pin window without ordering it on screen, so a test can
+    /// measure it. The frame provider is asked here, once per pin, and the
+    /// answer is fixed for that pin.
+    func makePinnedWindow(_ image: NSImage, at region: CGRect) -> PinnedWindow {
+        let appearance = pinnedFrameAppearance?()
+        let inset = appearance?.inset ?? 0
         let size = image.size
+        let windowSize = NSSize(width: size.width + inset * 2, height: size.height + inset * 2)
         let window = PinnedWindow(
-            contentRect: NSRect(origin: region.origin, size: size),
+            contentRect: NSRect(
+                x: region.origin.x - inset,
+                y: region.origin.y - inset,
+                width: windowSize.width,
+                height: windowSize.height
+            ),
             styleMask: [.borderless],
             backing: .buffered,
             defer: false
@@ -816,18 +839,18 @@ final class ScreenshotCoordinator {
         window.backgroundColor = .clear
         window.hasShadow = true
         window.naturalSize = size
+        window.frameAppearance = appearance
 
-        let content = PinnedContentView(frame: NSRect(origin: .zero, size: size))
+        let content = PinnedContentView(frame: NSRect(origin: .zero, size: windowSize))
+        content.frameAppearance = appearance
         content.imageView.image = image
         content.naturalWidth = size.width
         content.onClose = { [weak window] in window?.close() }
         window.contentView = content
         content.syncZoom()
 
-        window.setFrameOrigin(region.origin)
-        window.makeKeyAndOrderFront(nil)
-
-        pinnedWindows.append(window)
+        window.setFrameOrigin(NSPoint(x: region.origin.x - inset, y: region.origin.y - inset))
+        return window
     }
 
     private func present(_ error: Error, title: String = t("Screenshot")) {
@@ -962,14 +985,21 @@ final class CaptureCountdown {
 /// A pinned screenshot: the wheel zooms it about the pointer, ⌘-scroll changes
 /// opacity, Esc or the pill closes it.
 final class PinnedWindow: NSWindow {
-    /// The picture's own size. Zoom is the frame's width over this, so 100% puts
-    /// the pin back where it was captured.
+    /// The picture's own size. Zoom is the picture's width over this, so 100%
+    /// puts the pin back where it was captured.
     var naturalSize = NSSize(width: 1, height: 1)
+    /// The frame drawn around the picture. Nil keeps the pre-frame size, where
+    /// the picture filled the whole window.
+    var frameAppearance: PinnedFrameAppearance?
     /// Beyond this the pin is either a speck or a wall.
     static let zoomRange: ClosedRange<CGFloat> = 0.1...4
 
+    /// The frame's reach in from each window edge. Zero without a frame.
+    private var frameInset: CGFloat { frameAppearance?.inset ?? 0 }
+
     var zoom: CGFloat {
-        naturalSize.width > 0 ? frame.width / naturalSize.width : 1
+        let pictureWidth = frame.width - frameInset * 2
+        return naturalSize.width > 0 ? pictureWidth / naturalSize.width : 1
     }
 
     override var canBecomeKey: Bool { true }
@@ -1009,9 +1039,10 @@ final class PinnedWindow: NSWindow {
     /// stays put instead of the pin growing from a corner.
     func setZoom(_ zoom: CGFloat, around anchor: NSPoint? = nil) {
         let clamped = min(Self.zoomRange.upperBound, max(Self.zoomRange.lowerBound, zoom))
+        let inset = frameInset
         let size = NSSize(
-            width: naturalSize.width * clamped,
-            height: naturalSize.height * clamped
+            width: naturalSize.width * clamped + inset * 2,
+            height: naturalSize.height * clamped + inset * 2
         )
         var frame = self.frame
         let point = anchor ?? NSPoint(x: frame.midX, y: frame.midY)
@@ -1060,6 +1091,17 @@ final class PinnedContentView: NSView {
     /// The picture's width at its own size, for the zoom readout. Zero until
     /// the pin sets it.
     var naturalWidth: CGFloat = 0
+    /// The frame drawn around the picture, or nil for none. The picture keeps
+    /// its rectangle; only the view around it grows.
+    var frameAppearance: PinnedFrameAppearance? {
+        didSet {
+            needsLayout = true
+            needsDisplay = true
+        }
+    }
+
+    /// The frame's reach in from each edge. Zero without a frame.
+    private var frameInset: CGFloat { frameAppearance?.inset ?? 0 }
 
     /// Set while the pointer is over the pin. The pill is only there then, so a
     /// pinned shot is just the shot until it is used.
@@ -1078,7 +1120,7 @@ final class PinnedContentView: NSView {
         wantsLayer = true
 
         imageView.frame = bounds
-        imageView.autoresizingMask = [.width, .height]
+        imageView.autoresizingMask = []
         imageView.imageScaling = .scaleProportionallyUpOrDown
         addSubview(imageView)
 
@@ -1097,6 +1139,7 @@ final class PinnedContentView: NSView {
 
     override func layout() {
         super.layout()
+        imageView.frame = bounds.insetBy(dx: frameInset, dy: frameInset)
         let inset: CGFloat = 10
         let full = toolbar.contentSize
         let compact = bounds.width < full.width + inset * 2 || bounds.height < full.height + inset * 2
@@ -1129,9 +1172,47 @@ final class PinnedContentView: NSView {
     /// Keeps the readout level with how far the pin has been stretched from
     /// the picture's own size.
     func syncZoom() {
+        layoutSubtreeIfNeeded()
         guard naturalWidth > 0 else { return }
-        toolbar.zoom = bounds.width / naturalWidth
+        toolbar.zoom = imageView.frame.width / naturalWidth
         needsLayout = true
+    }
+
+    /// Paints the frame in the band the picture leaves free. The bands go from
+    /// the outside in: outer halo, tint line, inner halo, and stop at the
+    /// picture's edge, which is never painted over.
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
+        guard let appearance = frameAppearance, appearance.inset > 0 else { return }
+        let picture = bounds.insetBy(dx: appearance.inset, dy: appearance.inset)
+        let outerHalo = appearance.haloOuterWidth
+        if let halo = appearance.halo {
+            if outerHalo > 0 {
+                fillRing(outside: bounds, inside: bounds.insetBy(dx: outerHalo, dy: outerHalo), color: halo)
+            }
+            if appearance.haloInnerWidth > 0 {
+                let haloOuter = bounds.insetBy(
+                    dx: outerHalo + appearance.lineWidth,
+                    dy: outerHalo + appearance.lineWidth
+                )
+                fillRing(outside: haloOuter, inside: picture, color: halo)
+            }
+        }
+        let lineOuter = bounds.insetBy(dx: outerHalo, dy: outerHalo)
+        let lineInner = bounds.insetBy(
+            dx: outerHalo + appearance.lineWidth,
+            dy: outerHalo + appearance.lineWidth
+        )
+        fillRing(outside: lineOuter, inside: lineInner, color: appearance.tint)
+    }
+
+    private func fillRing(outside: NSRect, inside: NSRect, color: NSColor) {
+        guard outside.width > inside.width, outside.height > inside.height else { return }
+        let path = NSBezierPath(rect: outside)
+        path.append(NSBezierPath(rect: inside))
+        path.windingRule = .evenOdd
+        color.setFill()
+        path.fill()
     }
 
     func copyImage() {
