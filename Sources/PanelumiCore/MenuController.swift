@@ -24,6 +24,7 @@ final class MenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     private let statusItem: NSStatusItem
     private let model: AppModel
     private let permissions: PermissionCenter
+    private let updateState: UpdateState
     private var cancellables: Set<AnyCancellable> = []
     private var isMenuOpen = false
     private var needsRebuild = false
@@ -38,9 +39,10 @@ final class MenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     var openSettings: () -> Void = {}
     var openPermissions: () -> Void = {}
 
-    init(model: AppModel, permissions: PermissionCenter) {
+    init(model: AppModel, permissions: PermissionCenter, updateState: UpdateState = UpdateState()) {
         self.model = model
         self.permissions = permissions
+        self.updateState = updateState
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
 
@@ -81,6 +83,8 @@ final class MenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         for provider in model.itemProviders {
             provider.bind { [weak self] in self?.rebuild() }
         }
+
+        checkForUpdatesIfDue()
     }
 
     /// Subtitle column: live state first, then the shortcut, so the menu says
@@ -150,6 +154,18 @@ final class MenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         permissionsItem.target = self
         permissionsItem.image = symbol("checkmark.shield")
         menu.addItem(permissionsItem)
+
+        if let release = availableUpdateRelease() {
+            let updateItem = NSMenuItem(
+                title: tf("Panelumi %@ is available", release.version),
+                action: #selector(openUpdatePage(_:)),
+                keyEquivalent: ""
+            )
+            updateItem.target = self
+            updateItem.image = symbol("square.and.arrow.down")
+            updateItem.representedObject = release.url
+            menu.addItem(updateItem)
+        }
 
         let checkForUpdatesItem = NSMenuItem(
             title: t("Check for Updates…"),
@@ -225,6 +241,8 @@ final class MenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
                 subitem.state = action.isChecked() ? .on : .off
             }
         }
+
+        checkForUpdatesIfDue()
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -270,23 +288,64 @@ final class MenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
         perform { try box.run() }
     }
 
+    /// `swift build` bundles carry no Info.plist version; treat that as 0.0.0.
+    private func currentVersionString() -> String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+    }
+
+    /// The release the automatic check last saw, while the user has opted in.
+    /// Nil once the running version catches up, so the menu item hides itself
+    /// after an install without waiting for another check.
+    private func availableUpdateRelease() -> ReleaseInfo? {
+        guard model.config.autoUpdateEnabled else { return nil }
+        return updateState.availableRelease(currentVersion: currentVersionString())
+    }
+
+    /// The opt-in automatic check: silent, at most once a day, run at launch
+    /// and whenever the menu opens. A newer release lands as a menu item on
+    /// the next rebuild. Failures stay quiet but count against the interval,
+    /// so an unreachable feed is not retried on every launch.
+    private func checkForUpdatesIfDue() {
+        guard model.config.autoUpdateEnabled, updateState.isCheckDue(now: Date()) else { return }
+        let checker = UpdateChecker(currentVersion: currentVersionString())
+        Task { [weak self] in
+            do {
+                let result = try await checker.check()
+                guard let self else { return }
+                self.updateState.record(result, at: Date())
+                if case .updateAvailable = result {
+                    self.rebuild()
+                }
+            } catch {
+                self?.updateState.recordFailure(at: Date())
+            }
+        }
+    }
+
     @objc private func checkForUpdates() {
-        // `swift build` bundles carry no Info.plist version; treat that as 0.0.0.
-        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+        let current = currentVersionString()
         let checker = UpdateChecker(currentVersion: current)
 
         Task {
             do {
-                switch try await checker.check() {
+                let result = try await checker.check()
+                updateState.record(result, at: Date())
+                switch result {
                 case .updateAvailable(let release):
                     showUpdateAvailable(release, currentVersion: current)
                 case .upToDate:
                     showUpToDate(currentVersion: current)
                 }
             } catch {
+                updateState.recordFailure(at: Date())
                 showUpdateFailure(error)
             }
         }
+    }
+
+    @objc private func openUpdatePage(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        NSWorkspace.shared.open(url)
     }
 
     private func showUpdateAvailable(_ release: ReleaseInfo, currentVersion: String) {

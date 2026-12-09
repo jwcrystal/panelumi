@@ -41,10 +41,13 @@ private final class BindingProvider: MenuItemProvider, @unchecked Sendable {
 @MainActor
 final class MenuItemProviderTests: XCTestCase {
     private var urls: [URL] = []
+    private var defaultsSuites: [String] = []
 
     override func tearDown() {
         for url in urls { try? FileManager.default.removeItem(at: url) }
         urls = []
+        for suite in defaultsSuites { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        defaultsSuites = []
         super.tearDown()
     }
 
@@ -57,7 +60,8 @@ final class MenuItemProviderTests: XCTestCase {
     private func makeModel(
         itemProviders: [any MenuItemProvider] = [],
         bindings: [String: HotkeyBinding] = [:],
-        hidden: [String] = []
+        hidden: [String] = [],
+        autoUpdate: Bool = false
     ) -> AppModel {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("menu-item-provider-\(UUID().uuidString).json")
@@ -65,6 +69,7 @@ final class MenuItemProviderTests: XCTestCase {
         let store = ConfigStore(url: url)
         store.update { config in
             config.didSeedScreenshotShortcut = true
+            config.autoUpdateEnabled = autoUpdate
             for (id, binding) in bindings { config.setHotkey(binding, for: id) }
             for id in hidden { config.setEnabled(false, for: id) }
         }
@@ -497,6 +502,66 @@ final class MenuItemProviderTests: XCTestCase {
         }
         XCTAssertEqual(screenshotKey, "E")
         XCTAssertFalse(FileManager.default.fileExists(atPath: source.path))
+    }
+
+    // MARK: - Automatic update menu item
+
+    /// Under `swift test` the bundle is the test runner, whose version string
+    /// is not the app's; a release far above any of them keeps the comparison
+    /// meaningful everywhere.
+    private static let newerVersion = "999.0.0"
+
+    /// A state holding a cached release, with a failed attempt an hour ago:
+    /// the cached release survives, but the launch check is not due, so the
+    /// test never reaches the network.
+    private func seededUpdateState(release: ReleaseInfo) -> UpdateState {
+        let suite = "menu-item-provider-updates-\(UUID().uuidString)"
+        defaultsSuites.append(suite)
+        let state = UpdateState(defaults: UserDefaults(suiteName: suite)!)
+        let now = Date()
+        state.record(.updateAvailable(release), at: now.addingTimeInterval(-3600))
+        state.recordFailure(at: now)
+        return state
+    }
+
+    private func updateMenuItem(title: String, in controller: MenuController) throws -> NSMenuItem? {
+        let menu = try XCTUnwrap(controller.currentMenu)
+        return menu.items.first { $0.title == title }
+    }
+
+    func testUpdateMenuItemShowsWhenAutoCheckIsOn() throws {
+        let release = ReleaseInfo(
+            version: Self.newerVersion,
+            url: URL(string: "https://github.com/jwcrystal/panelumi/releases/tag/v999.0.0")!
+        )
+        let model = makeModel(autoUpdate: true)
+        let controller = MenuController(
+            model: model,
+            permissions: PermissionCenter(),
+            updateState: seededUpdateState(release: release)
+        )
+        let menuItem = try XCTUnwrap(
+            updateMenuItem(title: "Panelumi 999.0.0 is available", in: controller),
+            "the cached release shows while the running version is older"
+        )
+        XCTAssertEqual(menuItem.representedObject as? URL, release.url)
+    }
+
+    func testUpdateMenuItemStaysHiddenWhenAutoCheckIsOff() throws {
+        let release = ReleaseInfo(
+            version: Self.newerVersion,
+            url: URL(string: "https://github.com/jwcrystal/panelumi/releases/tag/v999.0.0")!
+        )
+        let model = makeModel()
+        let controller = MenuController(
+            model: model,
+            permissions: PermissionCenter(),
+            updateState: seededUpdateState(release: release)
+        )
+        try XCTAssertNil(
+            updateMenuItem(title: "Panelumi 999.0.0 is available", in: controller),
+            "with the opt-in off the menu keeps its manual-only shape"
+        )
     }
 }
 

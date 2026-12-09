@@ -113,6 +113,10 @@ final class AppModel: ObservableObject {
         update { $0.setEnabled(enabled, for: id) }
     }
 
+    func setAutoUpdateEnabled(_ enabled: Bool) {
+        update { $0.autoUpdateEnabled = enabled }
+    }
+
     func setHotkey(_ binding: HotkeyBinding?, for id: String) {
         update { $0.setHotkey(binding, for: id) }
     }
