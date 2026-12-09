@@ -227,6 +227,55 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
     }
 
     @MainActor
+    func testTheDrawnSizeLabelLiftsADarkTint() throws {
+        let indigo = NSColor(srgbRed: 79 / 255, green: 70 / 255, blue: 229 / 255, alpha: 1)
+        let view = try makeView(labelTint: indigo)
+        let region = CGRect(x: 100, y: 100, width: 220, height: 110)
+        view.mouseDown(with: try mouse(.leftMouseDown, at: region.origin))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: region.maxX, y: region.maxY)))
+        XCTAssertEqual(view.selection, region)
+
+        let lifted = SelectionAppearance(tint: indigo).sizeLabelColor(on: SelectionView.sizeLabelBackdrop)
+        XCTAssertNotEqual(lifted.usingColorSpace(.sRGB), indigo.usingColorSpace(.sRGB))
+        try assertPixels(in: view, area: view.sizeLabelFrameForDebug(in: region, editor: false),
+                         color: lifted, opacity: 1, "lifted size label")
+    }
+
+    @MainActor
+    func testASizeLabelInsideTheRegionIsLiftedAgainstTheUndimmedImage() throws {
+        let indigo = NSColor(srgbRed: 79 / 255, green: 70 / 255, blue: 229 / 255, alpha: 1)
+        let view = try makeView(labelTint: indigo)
+        // Against the bottom of the screen the toolbar moves above the region,
+        // and the pill goes inside it, over the undimmed image.
+        let region = CGRect(x: 100, y: 8, width: 220, height: 80)
+        view.presetSelection(region)
+        let frame = view.sizeLabelFrameForDebug(in: region, editor: true)
+        XCTAssertTrue(region.contains(frame), "the pill is inside the region")
+
+        let lifted = SelectionAppearance(tint: indigo).sizeLabelColor(on: SelectionView.sizeLabelBackdropInsideRegion)
+        try assertPixels(in: view, area: frame, color: lifted, opacity: 1, "size label lifted against the undimmed image")
+    }
+
+    @MainActor
+    func testASizeLabelWiderThanTheRegionIsLiftedAgainstTheUndimmedImage() throws {
+        let indigo = NSColor(srgbRed: 79 / 255, green: 70 / 255, blue: 229 / 255, alpha: 1)
+        let view = try makeView(labelTint: indigo)
+        // A strip from edge to edge, away from the colour hint in the
+        // bottom-left corner: the pill has to sit inside it, and is wider than
+        // it, so part of the text is over the undimmed image.
+        let strip = CGRect(x: 400, y: 0, width: 36, height: 280)
+        view.mouseDown(with: try mouse(.leftMouseDown, at: strip.origin))
+        view.mouseDragged(with: try mouse(.leftMouseDragged, at: CGPoint(x: strip.maxX, y: strip.maxY)))
+        XCTAssertEqual(view.selection, strip)
+
+        let frame = view.sizeLabelFrameForDebug(in: strip, editor: false)
+        XCTAssertTrue(strip.intersects(frame), "the pill sits inside the strip")
+        XCTAssertFalse(strip.contains(frame), "and is wider than it")
+        let lifted = SelectionAppearance(tint: indigo).sizeLabelColor(on: SelectionView.sizeLabelBackdropInsideRegion)
+        try assertPixels(in: view, area: frame, color: lifted, opacity: 1, "size label lifted against the undimmed image")
+    }
+
+    @MainActor
     func testHoverAndAddedWindowHaveDistinctOutlines() throws {
         let added = CGRect(x: 100, y: 100, width: 120, height: 85)
         let hovered = CGRect(x: 300, y: 100, width: 120, height: 85)
@@ -326,7 +375,8 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
 
     @MainActor
     private func makeView(
-        windows: [CGRect] = [], haloTint: NSColor? = nil, size: NSSize = NSSize(width: 680, height: 280)
+        windows: [CGRect] = [], haloTint: NSColor? = nil, labelTint: NSColor? = nil,
+        size: NSSize = NSSize(width: 680, height: 280)
     ) throws -> SelectionView {
         _ = NSApplication.shared
         guard let screen = NSScreen.screens.first else { throw XCTSkip("Needs a screen for the selection view") }
@@ -341,6 +391,7 @@ final class CaptureAppearanceSnapshotTests: XCTestCase {
         }
         var tints = partTints
         if let haloTint { tints[.diagonalCursorHalo] = haloTint }
+        if let labelTint { tints[.sizeLabel] = labelTint }
         let view = SelectionView(
             screen: screen, session: CaptureSession(), captureBase: { _, _ in nil },
             pressWindows: pressWindows, appearance: SelectionAppearance(tint: .purple, partTints: tints)

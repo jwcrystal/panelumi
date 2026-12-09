@@ -631,6 +631,23 @@ final class SelectionView: NSView {
     /// The dim over everything the region does not cover. The layer backdrop
     /// uses the same value before the first draw.
     static let dimAlpha: CGFloat = 0.45
+    /// The size pill's fill alpha, shared by its drawing and the contrast floor
+    /// below.
+    private static let sizeLabelFillAlpha: CGFloat = 0.7
+    /// The lightest the pill's fill comes out over the dimmed screen: the fill
+    /// over the screen dimmed to its brightest. Light text is hardest to read
+    /// on that colour, so the label's contrast floor is checked against it.
+    static let sizeLabelBackdrop: NSColor = {
+        let white = (1 - SelectionView.dimAlpha) * (1 - SelectionView.sizeLabelFillAlpha)
+        return NSColor(srgbRed: white, green: white, blue: white, alpha: 1)
+    }()
+    /// The same over the region itself, which is not dimmed and shows the
+    /// captured image: the pill sits there when neither side of the region has
+    /// room for it.
+    static let sizeLabelBackdropInsideRegion: NSColor = {
+        let white = 1 - SelectionView.sizeLabelFillAlpha
+        return NSColor(srgbRed: white, green: white, blue: white, alpha: 1)
+    }()
 
     enum Handle: CaseIterable {
         case topLeft, top, topRight, right, bottomRight, bottom, bottomLeft, left
@@ -1163,12 +1180,8 @@ final class SelectionView: NSView {
     }
 
     private func sizeLabel(_ text: String, in rect: CGRect, placement: LabelPlacement) -> SizeLabel {
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium),
-            .foregroundColor: selectionAppearance.color(for: .sizeLabel),
-        ]
-        let string = NSAttributedString(string: text, attributes: attributes)
-        let size = string.size()
+        let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        let size = NSAttributedString(string: text, attributes: [.font: font]).size()
         let padding = NSSize(width: 7, height: 3)
         let box = NSSize(width: size.width + padding.width * 2, height: size.height + padding.height * 2)
         // A narrow region against the right edge would otherwise push the pill
@@ -1202,12 +1215,22 @@ final class SelectionView: NSView {
             bounds.contains(spot) && !obstacles.contains { $0.intersects(spot) }
         }?.origin ?? spots[3].origin
 
-        return SizeLabel(string: string, padding: padding, frame: CGRect(origin: origin, size: box))
+        // A pill that overlaps the region sits at least partly on the undimmed
+        // image, a lighter fill than the dim around it, so its text is lifted
+        // against that one. Overlap rather than containment: a region narrower
+        // than the pill leaves part of the text over the image too.
+        let frame = CGRect(origin: origin, size: box)
+        let backdrop = rect.intersects(frame) ? Self.sizeLabelBackdropInsideRegion : Self.sizeLabelBackdrop
+        let string = NSAttributedString(string: text, attributes: [
+            .font: font,
+            .foregroundColor: selectionAppearance.sizeLabelColor(on: backdrop),
+        ])
+        return SizeLabel(string: string, padding: padding, frame: frame)
     }
 
     private func drawLabel(_ text: String, in rect: CGRect, placement: LabelPlacement = .outsideRegion) {
         let label = sizeLabel(text, in: rect, placement: placement)
-        NSColor.black.withAlphaComponent(0.7).setFill()
+        NSColor.black.withAlphaComponent(Self.sizeLabelFillAlpha).setFill()
         NSBezierPath(roundedRect: label.frame, xRadius: 5, yRadius: 5).fill()
         label.string.draw(at: NSPoint(
             x: label.frame.minX + label.padding.width,

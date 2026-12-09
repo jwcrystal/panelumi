@@ -48,6 +48,36 @@ final class SelectionAppearanceTests: XCTestCase {
         }
     }
 
+    func testTheSizeLabelLiftsADarkTintUntilItReads() throws {
+        let fill = SelectionView.sizeLabelBackdrop
+        let indigo = NSColor(srgbRed: 79 / 255, green: 70 / 255, blue: 229 / 255, alpha: 1)
+        let text = SelectionAppearance(tint: indigo).sizeLabelColor(on: fill)
+        XCTAssertGreaterThanOrEqual(SelectionAppearance.contrast(text, fill), 5)
+        // Lifted toward white rather than replaced: the brand keeps its hue.
+        let lifted = try XCTUnwrap(text.usingColorSpace(.sRGB))
+        let original = try XCTUnwrap(indigo.usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(lifted.blueComponent, lifted.greenComponent)
+        XCTAssertGreaterThan(lifted.greenComponent, original.greenComponent)
+
+        // Inside the region the pill sits on the undimmed image, a lighter
+        // fill, so the same tint is lifted further.
+        let inside = SelectionView.sizeLabelBackdropInsideRegion
+        let innerText = SelectionAppearance(tint: indigo).sizeLabelColor(on: inside)
+        XCTAssertGreaterThanOrEqual(SelectionAppearance.contrast(innerText, inside), 5)
+        XCTAssertGreaterThan(try XCTUnwrap(innerText.usingColorSpace(.sRGB)).greenComponent, lifted.greenComponent)
+    }
+
+    func testTheSizeLabelLeavesAReadableTintAlone() {
+        let tints: [NSColor] = [.white, NSColor(srgbRed: 1, green: 212 / 255, blue: 0, alpha: 1)]
+        for fill in [SelectionView.sizeLabelBackdrop, SelectionView.sizeLabelBackdropInsideRegion] {
+            for tint in tints {
+                let text = SelectionAppearance(tint: tint).sizeLabelColor(on: fill)
+                XCTAssertGreaterThanOrEqual(SelectionAppearance.contrast(text, fill), 5)
+                XCTAssertEqual(text.usingColorSpace(.sRGB), tint.usingColorSpace(.sRGB))
+            }
+        }
+    }
+
     private func assertColors(_ appearance: SelectionAppearance, base: NSColor) {
         XCTAssertEqual(Set(opacities.keys), Set(SelectionAppearance.Part.allCases))
         for (part, opacity) in opacities {
