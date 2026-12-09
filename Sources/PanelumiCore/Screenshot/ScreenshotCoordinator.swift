@@ -25,6 +25,9 @@ final class ScreenshotCoordinator {
     /// few microseconds and shows no UI, while asking for the grant does both.
     /// Tests replace it.
     var screenRecordingGranted: () -> Bool = { CGPreflightScreenCaptureAccess() }
+    /// Asked once per pinned screenshot, when that pin's window is built, so a
+    /// host can answer differently for each pin. Nil draws no frame.
+    var pinnedFrameAppearance: (@MainActor @Sendable () -> PinnedFrameAppearance?)?
     /// Called when a capture failed only because macOS has not granted Screen
     /// Recording. The app answers by opening the permission checklist.
     var onPermissionFailure: (() -> Void)?
@@ -71,9 +74,11 @@ final class ScreenshotCoordinator {
     init(
         captureExtensions: [any CaptureExtension] = [],
         selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil,
-        captureHandoffProvider: (any CaptureHandoffProvider)? = nil
+        captureHandoffProvider: (any CaptureHandoffProvider)? = nil,
+        pinnedFrameAppearance: (@MainActor @Sendable () -> PinnedFrameAppearance?)? = nil
     ) {
         self.captureHandoffProvider = captureHandoffProvider
+        self.pinnedFrameAppearance = pinnedFrameAppearance
         selections = SelectionController(
             captureExtensions: captureExtensions,
             selectionAppearance: selectionAppearance,
