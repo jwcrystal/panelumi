@@ -1160,10 +1160,12 @@ final class SelectionView: NSView {
         }
     }
 
-    /// Where the size pill goes. The editor keeps it above the region while the
-    /// toolbar is not there, and otherwise inside the region's top edge: the
-    /// toolbar takes the room below the region first and the room above it
-    /// second, so the inside top is the one place the two never meet.
+    /// Where the size pill goes. Both phases take the first spot that is on
+    /// screen and clear of what else is drawn there: above the region, below
+    /// it, inside its bottom-left corner, then inside its top-right corner.
+    /// The selection phase keeps clear of the colour hint and the editor of a
+    /// visible toolbar, so the pill stays where the selection phase put it
+    /// until one of them gets in the way.
     private enum LabelPlacement {
         case outsideRegion
         case editor
@@ -1185,26 +1187,33 @@ final class SelectionView: NSView {
         // A narrow region against the right edge would otherwise push the pill
         // past the screen.
         let x = max(bounds.minX + 4, min(rect.minX, bounds.maxX - box.width - 4))
+        let rightX = max(bounds.minX + 4, min(rect.maxX - box.width - 8, bounds.maxX - box.width - 4))
 
-        let origin: NSPoint
+        // Where the pill may sit, best first: above the region, below it,
+        // inside its bottom-left corner, inside its top-right corner. The
+        // first that is on screen and clear of what else is drawn there wins:
+        // the colour hint while a region is chosen, the toolbar in the editor.
+        // The top-left is never used, because a window keeps its buttons there.
+        let spots = [
+            NSRect(x: x, y: rect.maxY + 8, width: box.width, height: box.height),
+            NSRect(x: x, y: rect.minY - box.height - 8, width: box.width, height: box.height),
+            NSRect(x: x, y: rect.minY + 8, width: box.width, height: box.height),
+            NSRect(
+                x: rightX,
+                y: max(bounds.minY + 4, min(rect.maxY - box.height - 8, bounds.maxY - box.height - 4)),
+                width: box.width, height: box.height
+            ),
+        ]
+        let obstacles: [CGRect]
         switch placement {
         case .outsideRegion:
-            var above = NSPoint(x: x, y: rect.maxY + 8)
-            if above.y + box.height > bounds.maxY {
-                above.y = rect.minY - box.height - 8
-            }
-            if above.y < bounds.minY {
-                above.y = rect.minY + 8
-            }
-            origin = above
+            obstacles = [colourHintFrame]
         case .editor:
-            let toolbarAbove = toolbarHost.map { !$0.isHidden && $0.frame.minY >= rect.maxY } ?? false
-            var above = NSPoint(x: x, y: rect.maxY + 8)
-            if toolbarAbove || above.y + box.height > bounds.maxY {
-                above.y = max(bounds.minY + 4, rect.maxY - box.height - 8)
-            }
-            origin = above
+            obstacles = toolbarHost.flatMap { $0.isHidden ? nil : $0.frame }.map { [$0] } ?? []
         }
+        let origin = spots.first { spot in
+            bounds.contains(spot) && !obstacles.contains { $0.intersects(spot) }
+        }?.origin ?? spots[3].origin
 
         // A pill that overlaps the region sits at least partly on the undimmed
         // image, a lighter fill than the dim around it, so its text is lifted
@@ -1257,16 +1266,26 @@ final class SelectionView: NSView {
         string.draw(at: origin)
     }
 
-    private func drawColorHint() {
-        let string = NSAttributedString(
+    /// The hint pinned to the screen's bottom-left corner while a region is
+    /// being chosen.
+    private var colourHintString: NSAttributedString {
+        NSAttributedString(
             string: t("C Copy colour · ⌥ HEX / RGB / HSL"),
             attributes: [
                 .font: NSFont.systemFont(ofSize: 11, weight: .medium),
                 .foregroundColor: NSColor.white.withAlphaComponent(0.8),
             ]
         )
-        let size = string.size()
-        let box = NSRect(x: 12, y: 12, width: size.width + 20, height: size.height + 10)
+    }
+
+    private var colourHintFrame: CGRect {
+        let size = colourHintString.size()
+        return NSRect(x: 12, y: 12, width: size.width + 20, height: size.height + 10)
+    }
+
+    private func drawColorHint() {
+        let string = colourHintString
+        let box = colourHintFrame
         NSColor.black.withAlphaComponent(0.5).setFill()
         NSBezierPath(roundedRect: box, xRadius: 6, yRadius: 6).fill()
         string.draw(at: NSPoint(x: box.minX + 10, y: box.minY + 5))
