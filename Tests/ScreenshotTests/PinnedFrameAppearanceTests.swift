@@ -9,9 +9,18 @@ final class PinnedFrameAppearanceTests: XCTestCase {
     private static let blue = NSColor(srgbRed: 0, green: 0, blue: 1, alpha: 1)
 
     private func framed(_ lineWidth: CGFloat = 4, halo: NSColor? = PinnedFrameAppearanceTests.blue,
-                        haloWidth: CGFloat = 6) -> PinnedFrameAppearance
+                        haloWidth: CGFloat = 6) throws -> PinnedFrameAppearance
     {
-        PinnedFrameAppearance(tint: Self.red, halo: halo, lineWidth: lineWidth, haloWidth: haloWidth)
+        try PinnedFrameAppearance(tint: Self.red, halo: halo, lineWidth: lineWidth, haloWidth: haloWidth)
+    }
+
+    private func widestFrame() throws -> PinnedFrameAppearance {
+        try PinnedFrameAppearance(
+            tint: Self.red,
+            halo: Self.blue,
+            lineWidth: PinnedFrameAppearance.maximumLineWidth,
+            haloWidth: PinnedFrameAppearance.maximumHaloWidth
+        )
     }
 
     /// The point under `anchor` as a fraction of the picture on screen, so two
@@ -46,8 +55,8 @@ final class PinnedFrameAppearanceTests: XCTestCase {
     }
 
     @MainActor
-    func testFrameWidensTheWindowByTheBandOnEverySide() {
-        let appearance = framed()
+    func testFrameWidensTheWindowByTheBandOnEverySide() throws {
+        let appearance = try framed()
         XCTAssertEqual(appearance.inset, 16)
 
         let content = PinnedContentView(frame: NSRect(x: 0, y: 0, width: 432, height: 332))
@@ -58,7 +67,7 @@ final class PinnedFrameAppearanceTests: XCTestCase {
 
     @MainActor
     func testHundredPercentKeepsThePictureAtTheCapturedRect() throws {
-        let appearance = framed()
+        let appearance = try framed()
         let region = CGRect(x: 100, y: 100, width: 400, height: 300)
         let window = try makeWindow(region: region, imageSize: region.size, appearance: appearance)
 
@@ -74,7 +83,7 @@ final class PinnedFrameAppearanceTests: XCTestCase {
     @MainActor
     func testZoomingKeepsTheBandAroundThePicture() throws {
         let region = CGRect(x: 100, y: 100, width: 400, height: 300)
-        let window = try makeWindow(region: region, imageSize: region.size, appearance: framed())
+        let window = try makeWindow(region: region, imageSize: region.size, appearance: try framed())
 
         window.setZoom(2)
         XCTAssertEqual(window.zoom, 2, accuracy: 0.0001)
@@ -90,7 +99,7 @@ final class PinnedFrameAppearanceTests: XCTestCase {
     @MainActor
     func testZoomWithAFrameKeepsThePointUnderThePointerOnTheSamePictureSpot() throws {
         let region = CGRect(x: 100, y: 100, width: 400, height: 300)
-        let window = try makeWindow(region: region, imageSize: region.size, appearance: framed())
+        let window = try makeWindow(region: region, imageSize: region.size, appearance: try framed())
         // A picture point away from the centre, so a centre-only rule cannot pass.
         let anchor = NSPoint(x: 140, y: 130)
 
@@ -129,36 +138,108 @@ final class PinnedFrameAppearanceTests: XCTestCase {
         XCTAssertEqual(window.frame, NSRect(x: -100, y: -50, width: 800, height: 600))
     }
 
+    // MARK: - Width limits
+
+    func testNonFiniteWidthsAreRefusedInsteadOfClamped() {
+        for width in [CGFloat.infinity, -CGFloat.infinity, CGFloat.nan] {
+            XCTAssertThrowsError(try PinnedFrameAppearance(tint: Self.red, lineWidth: width)) { error in
+                XCTAssertEqual(error as? PinnedFrameAppearance.InvalidWidth, .nonFinite)
+            }
+            XCTAssertThrowsError(try PinnedFrameAppearance(tint: Self.red, haloWidth: width)) { error in
+                XCTAssertEqual(error as? PinnedFrameAppearance.InvalidWidth, .nonFinite)
+            }
+        }
+    }
+
+    func testWidthsAboveTheMaximumAreRefused() {
+        XCTAssertThrowsError(
+            try PinnedFrameAppearance(tint: Self.red, lineWidth: PinnedFrameAppearance.maximumLineWidth + 1)
+        ) { error in
+            XCTAssertEqual(error as? PinnedFrameAppearance.InvalidWidth, .lineWidthTooWide)
+        }
+        XCTAssertThrowsError(
+            try PinnedFrameAppearance(
+                tint: Self.red, halo: Self.blue, haloWidth: PinnedFrameAppearance.maximumHaloWidth + 1
+            )
+        ) { error in
+            XCTAssertEqual(error as? PinnedFrameAppearance.InvalidWidth, .haloWidthTooWide)
+        }
+    }
+
+    func testWidthsAtTheMaximumAreAccepted() throws {
+        XCTAssertEqual(PinnedFrameAppearance.maximumLineWidth, 24)
+        XCTAssertEqual(PinnedFrameAppearance.maximumHaloWidth, 12)
+        let appearance = try widestFrame()
+        XCTAssertEqual(appearance.lineWidth, 24)
+        XCTAssertEqual(appearance.haloWidth, 12)
+        XCTAssertEqual(appearance.inset, 48, "24 line + 12 halo on each side")
+    }
+
+    /// The widest allowed band must still leave a window a person can use:
+    /// 400×300 picture plus 48 pt on every side, and half of the picture still
+    /// showing 200×150 after a 50% zoom.
+    @MainActor
+    func testTheWidestAllowedFrameLeavesAUsableWindow() throws {
+        let region = CGRect(x: 100, y: 100, width: 400, height: 300)
+        let window = try makeWindow(region: region, imageSize: region.size, appearance: try widestFrame())
+
+        XCTAssertEqual(window.frame.size, NSSize(width: 496, height: 396))
+        XCTAssertEqual(try pictureRectInWindow(window), region)
+
+        window.setZoom(0.5)
+        let picture = try pictureRectInWindow(window)
+        XCTAssertEqual(picture.width, 200, accuracy: 0.5)
+        XCTAssertEqual(picture.height, 150, accuracy: 0.5)
+        XCTAssertLessThanOrEqual(window.frame.width, 496)
+        XCTAssertLessThanOrEqual(window.frame.height, 396)
+    }
+
     // MARK: - Degenerate appearances
 
     /// Negative widths are clamped to zero rather than refused: the type stays
     /// total, and a caller passing a computed negative gets "no band" instead of
     /// a crash or a negative inset.
-    func testNegativeWidthsClampToZero() {
-        let appearance = PinnedFrameAppearance(tint: Self.red, halo: Self.blue, lineWidth: -4, haloWidth: -6)
+    func testNegativeWidthsClampToZero() throws {
+        let appearance = try PinnedFrameAppearance(
+            tint: Self.red, halo: Self.blue, lineWidth: -4, haloWidth: -6
+        )
         XCTAssertEqual(appearance.lineWidth, 0)
         XCTAssertEqual(appearance.haloWidth, 0)
         XCTAssertEqual(appearance.inset, 0)
     }
 
-    func testWhiteTintDrawsNothingLikeNil() {
-        let white = PinnedFrameAppearance(tint: .white, halo: Self.blue, lineWidth: 4, haloWidth: 6)
+    func testWhiteTintDrawsNothingLikeNil() throws {
+        let white = try PinnedFrameAppearance(tint: .white, halo: Self.blue, lineWidth: 4, haloWidth: 6)
         XCTAssertEqual(white.inset, 0)
 
-        let nearWhite = PinnedFrameAppearance(
+        let nearWhite = try PinnedFrameAppearance(
             tint: NSColor(srgbRed: 0.9999, green: 0.9999, blue: 0.9999, alpha: 1),
             lineWidth: 4
         )
         XCTAssertEqual(nearWhite.inset, 0)
     }
 
-    func testLineWidthZeroDrawsNothing() {
-        let appearance = PinnedFrameAppearance(tint: Self.red, halo: Self.blue, lineWidth: 0, haloWidth: 6)
+    func testLineWidthZeroDrawsNothing() throws {
+        let appearance = try PinnedFrameAppearance(
+            tint: Self.red, halo: Self.blue, lineWidth: 0, haloWidth: 6
+        )
         XCTAssertEqual(appearance.inset, 0)
     }
 
-    func testNilHaloKeepsTheLineAndDropsTheHaloBand() {
-        let appearance = PinnedFrameAppearance(tint: Self.red, halo: nil, lineWidth: 4, haloWidth: 6)
+    /// Suppression covers the halo too: a white tint or a zero line is no
+    /// frame at all, even when a halo colour and width are set.
+    func testWhiteTintOrZeroLineSuppressesTheWholeFrameIncludingTheHalo() throws {
+        let white = try PinnedFrameAppearance(tint: .white, halo: Self.blue, lineWidth: 4, haloWidth: 6)
+        let zeroLine = try PinnedFrameAppearance(tint: Self.red, halo: Self.blue, lineWidth: 0, haloWidth: 6)
+        for appearance in [white, zeroLine] {
+            XCTAssertEqual(appearance.haloOuterWidth, 6, "the halo is configured")
+            XCTAssertEqual(appearance.haloInnerWidth, 6)
+            XCTAssertEqual(appearance.inset, 0, "the frame, halo included, is suppressed")
+        }
+    }
+
+    func testNilHaloKeepsTheLineAndDropsTheHaloBand() throws {
+        let appearance = try PinnedFrameAppearance(tint: Self.red, halo: nil, lineWidth: 4, haloWidth: 6)
         XCTAssertEqual(appearance.inset, 4)
     }
 
@@ -167,7 +248,7 @@ final class PinnedFrameAppearanceTests: XCTestCase {
     @MainActor
     func testFramePaintsOnlyOutsideThePicture() throws {
         let content = PinnedContentView(frame: NSRect(x: 0, y: 0, width: 120, height: 80))
-        content.frameAppearance = framed()
+        content.frameAppearance = try framed()
         content.syncZoom()
         let bitmap = try render(content)
 
@@ -197,8 +278,8 @@ final class PinnedFrameAppearanceTests: XCTestCase {
     @MainActor
     func testSuppressedAppearancesPaintNothing() throws {
         for appearance in [
-            PinnedFrameAppearance(tint: .white, halo: Self.blue, lineWidth: 4, haloWidth: 6),
-            PinnedFrameAppearance(tint: Self.red, halo: Self.blue, lineWidth: 0, haloWidth: 6),
+            try PinnedFrameAppearance(tint: .white, halo: Self.blue, lineWidth: 4, haloWidth: 6),
+            try PinnedFrameAppearance(tint: Self.red, halo: Self.blue, lineWidth: 0, haloWidth: 6),
         ] {
             let content = PinnedContentView(frame: NSRect(x: 0, y: 0, width: 120, height: 80))
             content.frameAppearance = appearance
@@ -217,7 +298,7 @@ final class PinnedFrameAppearanceTests: XCTestCase {
     func testTheProviderIsAskedOnceForEachPin() throws {
         _ = NSApplication.shared
         var calls = 0
-        let appearance = framed()
+        let appearance = try framed()
         let coordinator = ScreenshotCoordinator(pinnedFrameAppearance: {
             calls += 1
             return appearance
