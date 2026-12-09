@@ -1275,9 +1275,7 @@ private struct AboutPane: View {
                     .foregroundStyle(.secondary)
             }
 
-            Text(about.build.edition.isEmpty
-                ? t("One menu instead of several apps.\nNo telemetry, no in-app purchase.")
-                : t("One menu instead of several apps.\nNo telemetry."))
+            Text(t("One menu instead of several apps.\nNo telemetry."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
