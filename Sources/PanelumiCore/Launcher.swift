@@ -16,6 +16,9 @@ public struct LaunchOptions: Equatable, Sendable {
     public var selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)?
     /// Optional receiver for an explicit capture output button. Nil leaves capture unchanged.
     public var captureHandoffProvider: (any CaptureHandoffProvider)?
+    /// Called once each time a screenshot is pinned. With no closure, the pin
+    /// has no frame and keeps the size and pixels it has today.
+    public var pinnedFrameAppearance: (@MainActor @Sendable () -> PinnedFrameAppearance?)?
 
     public init(
         identity: AppIdentity = .standard,
@@ -23,7 +26,8 @@ public struct LaunchOptions: Equatable, Sendable {
         menuItemProviders: [any MenuItemProvider] = [],
         settingsPageProviders: [any SettingsPageProvider] = [],
         selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil,
-        captureHandoffProvider: (any CaptureHandoffProvider)? = nil
+        captureHandoffProvider: (any CaptureHandoffProvider)? = nil,
+        pinnedFrameAppearance: (@MainActor @Sendable () -> PinnedFrameAppearance?)? = nil
     ) {
         self.identity = identity
         self.captureExtensions = captureExtensions
@@ -31,6 +35,7 @@ public struct LaunchOptions: Equatable, Sendable {
         self.settingsPageProviders = settingsPageProviders
         self.selectionAppearance = selectionAppearance
         self.captureHandoffProvider = captureHandoffProvider
+        self.pinnedFrameAppearance = pinnedFrameAppearance
     }
 
     /// Two options are equal when they share an identity and list the same
@@ -45,6 +50,7 @@ public struct LaunchOptions: Equatable, Sendable {
             && lhs.settingsPageProviders.map(\.identifier) == rhs.settingsPageProviders.map(\.identifier)
             && (lhs.selectionAppearance == nil) == (rhs.selectionAppearance == nil)
             && lhs.captureHandoffProvider?.identifier == rhs.captureHandoffProvider?.identifier
+            && (lhs.pinnedFrameAppearance == nil) == (rhs.pinnedFrameAppearance == nil)
     }
 }
 
@@ -133,7 +139,8 @@ public enum PanelumiLauncher {
             menuItemProviders: options.menuItemProviders,
             settingsPageProviders: options.settingsPageProviders,
             selectionAppearance: options.selectionAppearance,
-            captureHandoffProvider: options.captureHandoffProvider
+            captureHandoffProvider: options.captureHandoffProvider,
+            pinnedFrameAppearance: options.pinnedFrameAppearance
         )
     }
 }

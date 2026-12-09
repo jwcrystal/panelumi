@@ -31,14 +31,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuItemProviders: [any MenuItemProvider] = [],
         settingsPageProviders: [any SettingsPageProvider] = [],
         selectionAppearance: (@MainActor @Sendable () -> SelectionAppearance)? = nil,
-        captureHandoffProvider: (any CaptureHandoffProvider)? = nil
+        captureHandoffProvider: (any CaptureHandoffProvider)? = nil,
+        pinnedFrameAppearance: (@MainActor @Sendable () -> PinnedFrameAppearance?)? = nil
     ) {
         self.menuItemProviders = menuItemProviders
         self.settingsPageProviders = settingsPageProviders
         screenshot = ScreenshotCoordinator(
             captureExtensions: captureExtensions,
             selectionAppearance: selectionAppearance,
-            captureHandoffProvider: captureHandoffProvider
+            captureHandoffProvider: captureHandoffProvider,
+            pinnedFrameAppearance: pinnedFrameAppearance
         )
         super.init()
     }
