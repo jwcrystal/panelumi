@@ -49,6 +49,11 @@ final class UpdateStateTests: XCTestCase {
         XCTAssertTrue(state.isCheckDue(now: now.addingTimeInterval(UpdateState.checkInterval)))
     }
 
+    func testAttemptRecordedBeforeTheRequestAlreadyThrottles() {
+        state.recordAttempt(at: now)
+        XCTAssertFalse(state.isCheckDue(now: now.addingTimeInterval(1)))
+    }
+
     // MARK: - Cached release
     func testAvailableReleaseShowsUntilTheVersionCatchesUp() {
         state.record(.updateAvailable(release), at: now)

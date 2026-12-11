@@ -29,10 +29,17 @@ public final class UpdateState {
         return now.timeIntervalSince1970 - last >= Self.checkInterval
     }
 
+    /// Records an attempt before its request starts. Counting the attempt
+    /// early closes the window between deciding a check is due and writing the
+    /// timestamp: a second caller in that window is already throttled.
+    public func recordAttempt(at date: Date) {
+        defaults.set(date.timeIntervalSince1970, forKey: Keys.lastCheck)
+    }
+
     /// Records a successful check. An up-to-date result clears any cached
     /// release; an available one stays until a later check says otherwise.
     public func record(_ result: UpdateCheckResult, at date: Date) {
-        defaults.set(date.timeIntervalSince1970, forKey: Keys.lastCheck)
+        recordAttempt(at: date)
         if case .updateAvailable(let release) = result {
             defaults.set(release.version, forKey: Keys.latestVersion)
             defaults.set(release.url.absoluteString, forKey: Keys.latestURL)
@@ -44,7 +51,7 @@ public final class UpdateState {
 
     /// Records a failed attempt; the next check waits out the full interval.
     public func recordFailure(at date: Date) {
-        defaults.set(date.timeIntervalSince1970, forKey: Keys.lastCheck)
+        recordAttempt(at: date)
     }
 
     /// The cached release when it is newer than `currentVersion`. Nil once the

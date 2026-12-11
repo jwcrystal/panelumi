@@ -307,6 +307,9 @@ final class MenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
     /// so an unreachable feed is not retried on every launch.
     private func checkForUpdatesIfDue() {
         guard model.config.autoUpdateEnabled, updateState.isCheckDue(now: Date()) else { return }
+        // Recorded before the request starts, so opening the menu again while
+        // it is in flight already sees the throttle applied.
+        updateState.recordAttempt(at: Date())
         let checker = UpdateChecker(currentVersion: currentVersionString())
         Task { [weak self] in
             do {
@@ -317,7 +320,7 @@ final class MenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
                     self.rebuild()
                 }
             } catch {
-                self?.updateState.recordFailure(at: Date())
+                // The attempt already counts against the interval.
             }
         }
     }
@@ -330,6 +333,11 @@ final class MenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             do {
                 let result = try await checker.check()
                 updateState.record(result, at: Date())
+                if case .updateAvailable = result {
+                    // Keep the release visible after the alert is dismissed
+                    // with Later, instead of waiting for an unrelated rebuild.
+                    rebuild()
+                }
                 switch result {
                 case .updateAvailable(let release):
                     showUpdateAvailable(release, currentVersion: current)
