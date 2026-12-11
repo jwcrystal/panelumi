@@ -99,3 +99,7 @@ The five canonical triage roles map to the same label strings in GitHub. See `do
 ### Domain docs
 
 Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+### Screenshot and pixel tests
+
+Pixel assertions compare two renders rather than an absolute colour. See `docs/agents/testing.md`.
