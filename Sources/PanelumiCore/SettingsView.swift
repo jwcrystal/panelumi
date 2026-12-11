@@ -103,7 +103,7 @@ struct SettingsView: View {
     @ViewBuilder
     private func builtinDetail(_ pane: Pane) -> some View {
         switch pane {
-        case .general: GeneralPane(permissions: permissions)
+        case .general: GeneralPane(model: model, permissions: permissions)
         case .customize: CustomizePane(model: model)
         case .screenshot: ScreenshotPane(model: model)
         case .textRecognition: TextRecognitionPane(model: model)
@@ -164,6 +164,7 @@ private struct SymbolTile: View {
 // MARK: - General
 
 private struct GeneralPane: View {
+    @ObservedObject var model: AppModel
     @ObservedObject var permissions: PermissionCenter
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
@@ -326,6 +327,29 @@ private struct GeneralPane: View {
                             Spacer()
                             Button(t("Relaunch Panelumi")) { AppLanguage.relaunch() }
                         }
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionTitle(text: t("Updates"))
+
+                    HStack(alignment: .center, spacing: 12) {
+                        SymbolTile(symbol: "arrow.down.circle")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(t("Check for updates automatically"))
+                            Text(t("Checks GitHub's latest release at most once a day, silently. A newer version shows up as a menu item."))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { model.config.autoUpdateEnabled },
+                            set: { model.setAutoUpdateEnabled($0) }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
                     }
                 }
             }

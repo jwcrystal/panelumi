@@ -49,6 +49,22 @@ final class ConfigTests: XCTestCase {
         XCTAssertEqual(config, decoded)
     }
 
+    func testAutoUpdateDefaultsToOffAndRoundTrips() throws {
+        XCTAssertFalse(PanelumiConfig().autoUpdateEnabled)
+        var config = PanelumiConfig()
+        config.autoUpdateEnabled = true
+        let data = try JSONEncoder().encode(config)
+        XCTAssertEqual(try JSONDecoder().decode(PanelumiConfig.self, from: data).autoUpdateEnabled, true)
+    }
+
+    func testConfigFromOlderBuildWithoutAutoUpdateLoads() throws {
+        let json = Data(#"{"order":["keepAwake"],"didCompleteSetup":true}"#.utf8)
+        let config = try JSONDecoder().decode(PanelumiConfig.self, from: json)
+        XCTAssertFalse(config.autoUpdateEnabled)
+        XCTAssertEqual(config.order, ["keepAwake"])
+        XCTAssertTrue(config.didCompleteSetup)
+    }
+
     func testConfigStoreFallsBackWhenFileIsMissing() {
         let url = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("panelumi-\(UUID().uuidString)/config.json")
