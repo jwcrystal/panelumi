@@ -316,9 +316,9 @@ final class MenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
                 let result = try await checker.check()
                 guard let self else { return }
                 self.updateState.record(result, at: Date())
-                if case .updateAvailable = result {
-                    self.rebuild()
-                }
+                // Rebuild for either outcome: an up-to-date result may have
+                // cleared a release that is no longer offered.
+                self.rebuild()
             } catch {
                 // The attempt already counts against the interval.
             }
@@ -333,11 +333,9 @@ final class MenuController: NSObject, NSMenuDelegate, NSMenuItemValidation {
             do {
                 let result = try await checker.check()
                 updateState.record(result, at: Date())
-                if case .updateAvailable = result {
-                    // Keep the release visible after the alert is dismissed
-                    // with Later, instead of waiting for an unrelated rebuild.
-                    rebuild()
-                }
+                // Rebuild for either outcome: an up-to-date result may have
+                // cleared a release that is no longer offered.
+                rebuild()
                 switch result {
                 case .updateAvailable(let release):
                     showUpdateAvailable(release, currentVersion: current)
