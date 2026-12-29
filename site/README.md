@@ -12,39 +12,37 @@ python3 -m http.server 8000 --directory site
 
 ## Keeping it true
 
-- **Copy is bilingual.** Every block has an `.en` and a `.zh` span, and
-  `data-lang` on `<html>` decides which one shows. Edit both sides together,
-  and use the app's own wording from `Resources/zh-Hant.lproj`.
-- **Colour lives in the tokens at the top of the page.** Dark is
-  `:root[data-theme="dark"]`; the header's appearance button opens a three-row
-  menu (follow the system / light / dark), remembers the choice, and the first
-  row follows `prefers-color-scheme`, including while the page is open. It
-  shares one tray with the language switch, because both are page preferences
-  rather than navigation.
-- **The dark theme has its own temperature.** Its surfaces are warm charcoal
-  rather than neutral grey, there is a 4.5% film grain over the page, and every
-  section heading carries a short accent rule. All three are dark-only: in
-  light mode the page stays exactly as it was.
-- **The editor mock stays light in dark mode.** It is a screenshot of a page,
-  and screenshots do not follow the system appearance.
-- **The menu mock and the switch list come from one array.** `SWITCHES` in the
-  page script mirrors `Sources/PanelumiKit/SwitchCatalog.swift` plus the two
-  capture items added in `Sources/PanelumiCore/AppCatalog.swift`. Change a
-  switch there first, then here; the hero menu, the grid and their groups all
-  follow.
-- **The illustrations are inline SVG**, drawn in the page: the menu-bar mock
-  and the screenshot editor. There are no screenshot assets to re-capture, so
-  a layout change in the app does not silently leave the page showing the old
-  one — but it does mean the page has to be redrawn by hand when the menu or
-  the toolbar changes.
-- **The editor mock follows `CaptureToolbarView`** (`CaptureSession.swift`): a
-  light material bar with the dark hint capsule above it, the ten tools in
-  `CaptureSession.Tool` order, then the watermark chip, undo/redo, and the
-  accent-filled copy button, save, pin and close. No options row, because no
-  tool is picked in the picture.
-- **Version strings are literal.** The menu mock's version row, the
-  release-notes mock and its window title spell out the current version. Grep
-  `site/` for whatever `VERSION` says when it changes.
+- **Copy is bilingual.** The HTML holds the Traditional Chinese; the English
+  sits beside it in `data-en`. Edit both together, and use the app's own
+  wording from `Resources/zh-Hant.lproj`. A visitor gets Chinese when the
+  browser asks for it and English otherwise, and the choice made with the
+  button in the header is remembered.
+- **Colour lives in the tokens at the top of the page,** each written as
+  `light-dark(light, dark)`. The page follows the system appearance; the
+  **Dark Mode** row in the hero menu flips it for the current visit only.
+- **The hero is a working mock.** `M` in the page script lists the rows shown,
+  and says so on the page, because it is only part of the menu. The rows act
+  on the page alone: hidden files, desktop icons, Dock, Screen Clean, Dark Mode
+  and Night Shift change the drawing, the others change their subtitle.
+- **The full list is `G`.** It mirrors the 18 switches in
+  `Sources/PanelumiKit/SwitchCatalog.swift`, grouped. Change a switch there
+  first, then here. "18" also appears in the hero, in the heading above the
+  list and in the two description tags.
+- **The commands in `BA` are the ones the app runs** (`FinderDefaults.swift`,
+  `DockAutohideSwitch.swift`).
+- **The editor picture is inline SVG.** Its toolbar follows
+  `CaptureToolbarView` (`CaptureSession.swift`): the ten tools in
+  `CaptureSession.Tool` order, then watermark, undo/redo, copy, save, pin and
+  close. Redraw it by hand when the toolbar changes.
+- **No version number appears on the page,** so a release does not need an
+  edit here unless it changes behaviour the copy describes.
+
+## Adding the demo video
+
+The `#watch` section is hidden until there is something to show. Put the file
+in `site/assets/`, replace the `.demo` placeholder with one of the two lines in
+the comment above it, and remove `hidden` from the section. 16:10, 15 to 20
+seconds: `⌥E`, drag a region, draw an arrow, `Enter`.
 
 ## Publishing
 
